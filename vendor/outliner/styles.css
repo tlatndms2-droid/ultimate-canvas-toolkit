@@ -66,3 +66,5 @@
 /* Use the native group palette; only the dashed border distinguishes Vision Groups. */
 .canvas-node.co-vg-native .canvas-node-container{border-style:dashed}
 .canvas-node.co-vg-hidden{visibility:hidden!important;pointer-events:none!important}
+
+.co-search-space{font-size:11px;color:var(--text-accent);margin-bottom:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

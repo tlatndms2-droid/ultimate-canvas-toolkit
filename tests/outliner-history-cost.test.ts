@@ -16,10 +16,10 @@ test('Outliner history detaches mutable list state while retaining only the exis
  // Match the real Undo contract: restore list state and keep the latest graph.
  const current=s.snapshot;Object.assign(s,history);s.snapshot=current;assert.equal(s.snapshot.nodes[0].text,'Canvas 변경');assert.equal(s.collections[0].name,'원래');
 });
-test('unchanged Outliner sync reuses its snapshot; geometry, edges and hidden content still replace it',async()=>{
+test('unchanged Outliner sync reuses its snapshot; geometry and edges replace it, hidden Portal content does not',async()=>{
  const m=await model(),s=m.emptyCanvas(),source=doc();assert.equal(m.sync(s,source,1),true);const first=s.snapshot;assert.equal(m.sync(s,source,2),false);assert.equal(s.snapshot,first);
  source.nodes[0].x=20;assert.equal(m.sync(s,source,3),true);assert.equal(first.nodes[0].x,1);const second=s.snapshot;
- source.canvasPortal.portals.nested.graph.nodes[0].text='내부 수정';assert.equal(m.sync(s,source,4),true);assert.equal(second.canvasPortal.portals.nested.graph.nodes[0].text,'숨은 내용');
+ source.canvasPortal.portals.nested.graph.nodes[0].text='내부 수정';assert.equal(m.sync(s,source,4),false);assert.equal(s.snapshot,second);assert.equal('canvasPortal' in second,false);
  source.edges.push({id:'e'} as never);assert.equal(m.sync(s,source,5),true);assert.deepEqual(json(s.snapshot.edges),[{id:'e'}]);source.nodes[0].text='외부 수정';assert.notEqual(s.snapshot.nodes[0].text,source.nodes[0].text);
 });
 

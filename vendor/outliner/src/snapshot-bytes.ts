@@ -1,4 +1,4 @@
-import {isOwnedSnapshot} from './snapshot';
+import {isOwnedSnapshot,snapshotText} from './snapshot';
 import type {Store} from './model';
 type CachedBytes={bytes:Buffer;charge:number;object?:WeakRef<object>;text?:string};
 
@@ -22,7 +22,7 @@ export class SnapshotBytes {
  }
  private snapshot(value:object):Buffer {
   const cached=this.cache.get(value);if(cached)return this.touch(cached);
-  const bytes=Buffer.from(JSON.stringify(value),'utf8');
+  const bytes=Buffer.from(snapshotText(value)??JSON.stringify(value),'utf8');
   if(bytes.length>=4096){const entry={bytes,charge:bytes.length,object:new WeakRef(value)};if(this.retain(entry))this.cache.set(value,entry);}
   return bytes;
  }

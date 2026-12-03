@@ -1,4 +1,4 @@
-import {outlinerSnapshot,ownSnapshot} from './snapshot';
+import {hasHiddenContent,outlinerSnapshot,ownSnapshot,snapshotText} from './snapshot';
 export interface CanvasNode {id:string;type:string;x:number;y:number;width:number;height:number;text?:string;file?:string;url?:string;label?:string;subpath?:string;[key:string]:unknown}
 export interface CanvasDocument {canvasOutliner?:{version:1;id:string};nodes:CanvasNode[];edges:unknown[]}
 export interface Ref {kind:'node'|'collection';id:string}
@@ -30,8 +30,10 @@ export function sync(state:CanvasState,doc:CanvasDocument,now=Date.now(),seriali
   // Deletion references survive only while this Canvas remains open, to support native Undo.
   // refresh already serializes its stripped document to detect revisions. Reuse
   // those exact bytes within the same synchronous call, not a previous revision.
-  doc=outlinerSnapshot(doc);const raw=serializedSnapshot??JSON.stringify(doc),snapshotChanged=changed||JSON.stringify(state.snapshot)!==raw;
-  if(snapshotChanged)state.snapshot=ownSnapshot(JSON.parse(raw));
+  // The caller's text is trusted only when nothing had to be stripped from the document it describes.
+  if(serializedSnapshot!==undefined&&hasHiddenContent(doc))serializedSnapshot=undefined;
+  doc=outlinerSnapshot(doc);const raw=serializedSnapshot??JSON.stringify(doc),snapshotChanged=changed||(snapshotText(state.snapshot)??JSON.stringify(state.snapshot))!==raw;
+  if(snapshotChanged)state.snapshot=ownSnapshot(JSON.parse(raw),raw);
   const refsChanged=normalizeCollectionRefs(state,doc);return changed||refsChanged||snapshotChanged;
 }
 export function purgeMissing(s:CanvasState){const ids=new Set(s.snapshot?.nodes.map(x=>x.id)||[]);s.registered=s.registered.filter(x=>ids.has(x));for(const c of s.collections)c.refs=c.refs.filter(x=>x.kind!=='node'||ids.has(x.id));s.steps=s.steps.filter(x=>x.kind!=='node'||ids.has(x.target));for(const id of Object.keys(s.meta))if(!ids.has(id))delete s.meta[id];if(!s.steps.some(x=>x.id===s.current))s.current=s.steps[0]?.id??null;}

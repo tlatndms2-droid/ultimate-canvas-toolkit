@@ -133,6 +133,31 @@ export default class UctPlugin extends Plugin {
     const fallback=inSpace?session.root.uctNodeMetadata?.[session.current??'root']:undefined;
     return {...doc,nodes:doc.nodes.filter((n:any)=>n.canvasPortalRef?.role!=='exit').map((n:any)=>{const meta=records?.[n.id]??fallback?.[n.id]??n.uctMetadata;return {...n,uctLabel:meta?.label??'',uctCaption:meta?.caption??''};})};});
     const render=out.renderAll.bind(out);out.renderAll=()=>this.canvasRuntime.batch(render);
+    out.uctSpaces=()=>this.portalSpaces(out.adapter.view);
+    out.uctGoToSpace=(id:string|null)=>this.goToPortalSpace(out.adapter.view,id);
+  }
+  /** Every searchable space of the open file: the root and each in-file portal, with a readable path. */
+  portalSpaces(view:any):{id:string|null;label:string;key:string;doc:any;current:boolean}[]|null{
+    const session=this.session(view),path=view?.file?.path;if(!session||!path||session.v.file?.path!==path||!session.root)return null;
+    const portals=session.root.canvasPortal?.portals??{},records=this.palette?.store?.data.canvasNodeMetadata??{};
+    const label=(id:string|null)=>{const names:string[]=[];let at=id,guard=0;while(at&&guard++<64){const p=portals[at];if(!p)break;names.unshift(String(p.name??'').replace(/<[^>]*>/g,'').replace(/\s+/g,' ').trim()||'이름 없는 포탈');at=p.parentId??null;}return names.length?names.join(' › '):'바깥 Canvas';};
+    const enrich=(id:string|null,graph:any)=>{const key=id?path+'#uct-portal:'+id:path,meta=records[key],fallback=session.root.uctNodeMetadata?.[id??'root'];
+      return {key,doc:{nodes:(graph?.nodes??[]).filter((n:any)=>n.canvasPortalRef?.role!=='exit').map((n:any)=>{const {websiteContent,...rest}=n;const m=meta?.[n.id]??fallback?.[n.id]??n.uctMetadata;return {...rest,uctLabel:m?.label??'',uctCaption:m?.caption??''};}),edges:graph?.edges??[]}};};
+    const spaces=[{id:null as string|null,label:label(null),...enrich(null,session.root),current:!session.current}];
+    for(const [id,p] of Object.entries<any>(portals)){if(p?.type==='link'||!p?.graph)continue;spaces.push({id,label:label(id),...enrich(id,p.graph),current:session.current===id});}
+    return spaces;
+  }
+  /** Leave and enter portals one level at a time until the target space is shown. */
+  async goToPortalSpace(view:any,target:string|null):Promise<boolean>{
+    const portal=this.modules.portal,session=this.session(view);if(!portal||!session)return false;
+    // enter/leave ignore calls while a previous transition is still saving.
+    const idle=async()=>{for(let i=0;i<200&&session.busy;i++)await new Promise(r=>window.setTimeout(r,50));return !session.busy;};
+    if(!await idle())return false;
+    const portals=session.root?.canvasPortal?.portals??{},chain:string[]=[];let at=target,guard=0;
+    while(at&&guard++<64){if(!portals[at])return false;chain.unshift(at);at=portals[at].parentId??null;}
+    guard=0;while(session.current&&!chain.includes(session.current)&&guard++<64){const before=session.current;await portal.leave(session);await idle();if(session.current===before)return false;}
+    for(const id of chain.slice(session.current?chain.indexOf(session.current)+1:0)){await portal.enter(session,id);await idle();if(session.current!==id)return false;}
+    return (session.current??null)===target;
   }
   private lastSpaceView:any;
   spaceChanged(){if(this.stopped)return;const view=this.canvasView(),key=this.spaceKey(undefined,view);if(key!==this.lastSpace||view!==this.lastSpaceView){this.lastSpace=key;this.lastSpaceView=view;this.placement?.cancel();this.canvasRuntime.changed(view,'space');}}

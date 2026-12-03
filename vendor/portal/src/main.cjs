@@ -2,6 +2,7 @@ const { Plugin, PluginSettingTab, Setting, Modal, Notice, setIcon } = require('o
 const M = require("./model.cjs");
 const B = require("./backup.cjs");
 const S = require("./safety.cjs");
+const Z = require("./serialize.cjs");
 const {writeAddition}=require('./addition-save.cjs');
 const historyGraph = data => ({...M.graph(data), ...(data.cpLifecycle?{cpLifecycle:data.cpLifecycle}:{})});
 const canonical = value => JSON.stringify(value,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
@@ -319,6 +320,7 @@ module.exports = class CanvasPortal extends Plugin {
     this.hookViewState(v);
     const c = v.canvas;
     if (!c.getData || !c.importData || !v.getViewData) throw Error('이 Obsidian의 Canvas 기능을 지원하지 않습니다.');
+    M.settleZOrder(c);
     const root = M.clone(c.getData());
     const loadedText = v.data || v.lastSavedData;
     if (loadedText && !root.canvasPortal) {
@@ -337,14 +339,14 @@ module.exports = class CanvasPortal extends Plugin {
     replace(v,'writeData',original=>(...args)=>writeAddition(v,original,args,!!s.additionWrite&&args[0]?.path===s.path,error=>this.notifyError(error)));
     replace(c,'markViewportChanged',original=>(...args)=>{const result=original.apply(c,args);this.requestPositionSave(s);return result;});
     replace(v, 'getViewData', original => () => {
-      if (s.switching) return JSON.stringify(s.root);
+      if (s.switching) return S.known(JSON.stringify(s.root),s.root);
       if (v.file?.path !== s.path) { s.path = v.file?.path; s.current = null; s.histories.clear(); s.root = M.clone(c.getData()); }
       this.capture(s);
       if(s.preservedSource&&JSON.stringify(s.root)===s.preservedSource.baseline)return s.preservedSource.sourceText;
       if (!s.root.canvasPortal&&!s.linkBack) return original.call(v);
       M.validate(s.root);
       if(s.linkBack&&JSON.stringify(s.root)===s.linkBack.baseline)return s.linkBack.sourceText;
-      return JSON.stringify(s.root, null, '\t');
+      return this.saveText(s);
     });
     replace(v, 'setViewData', original => (text, clear) => {
       if(s.lifecycleWriting)return;
@@ -365,6 +367,7 @@ module.exports = class CanvasPortal extends Plugin {
       const switching = s.switching; s.switching = true;
       try {
         const result=original.call(v, text, clear);
+        M.settleZOrder(c);
         if(sameFile&&(s.current||s.linkBack)){this.show(s,this.displayData(s));c.setViewport(viewport.x,viewport.y,viewport.zoom);}
         return result;
       }
@@ -388,10 +391,6 @@ module.exports = class CanvasPortal extends Plugin {
     });
     replace(c, 'getSelectionData', original => (...args) => {
       const d = original.apply(c, args), blocked = new Set(d.nodes.filter(n => M.ref(n)?.role==='exit').map(n => n.id));
-      // Ordinary selections are already read from live nodes by Canvas. Only
-      // portal transfers need a freshly captured registry; menu builders may
-      // request this ordinary selection repeatedly without changing any data.
-      if(d.nodes.some(n=>M.ref(n)?.role==='entry'))this.capture(s);
       if (blocked.size) {
         d.nodes = d.nodes.filter(n => !blocked.has(n.id)); d.edges = d.edges.filter(e => !blocked.has(e.fromNode) && !blocked.has(e.toNode));
         if (d.nodes.length) d.center = {
@@ -399,8 +398,15 @@ module.exports = class CanvasPortal extends Plugin {
           y: (Math.min(...d.nodes.map(n => n.y)) + Math.max(...d.nodes.map(n => n.y + n.height))) / 2
         };
       }
-      const portals={};for(const n of d.nodes){const r=M.ref(n);if(r?.role==='entry')for(const id of M.descendants(s.root,r.id))portals[id]=M.clone(s.root.canvasPortal.portals[id]);}
-      if(Object.keys(portals).length)d.canvasPortalTransfer={version:1,portals};
+      // The portal contents need a freshly captured registry, and capture reads the whole
+      // Canvas. Other plugins ask for the selection on every frame only to read ids and
+      // positions (Canvas Loom: 11.6s in one measured run), so the transfer is built only
+      // when something reads it: copy, drag and Mini serialize it, the others never touch it.
+      if(d.nodes.some(n=>M.ref(n)?.role==='entry')){
+        let transfer;
+        const build=()=>{this.capture(s);const portals={};for(const n of d.nodes){const r=M.ref(n);if(r?.role==='entry')for(const id of M.descendants(s.root,r.id))portals[id]=M.clone(s.root.canvasPortal.portals[id]);}return Object.keys(portals).length?{version:1,portals}:null;};
+        Object.defineProperty(d,'canvasPortalTransfer',{configurable:true,enumerable:true,get:()=>{if(transfer===undefined)transfer=build();return transfer||undefined;},set:v=>{transfer=v===undefined?null:v;}});
+      }
       return d;
     });
     replace(c,'cloneData',original=>(data,offset)=>{
@@ -496,6 +502,21 @@ module.exports = class CanvasPortal extends Plugin {
       try { for (const write of writes) write(); }
       finally { s.batchingUnmount = false; }
     }
+  }
+  // The text written to the file. Unchanged cards reuse their remembered text and bytes.
+  // The first save of a session and one save every ten minutes are compared with
+  // JSON.stringify; a difference turns the fast path off for this tab and saves the native text.
+  saveText(s) {
+    if (s.serializer === undefined) s.serializer = Z.createSerializer(M.clone);
+    if (!s.serializer) return S.known(JSON.stringify(s.root, null, '\t'), s.root);
+    const fast = s.serializer.serialize(s.root), now = Date.now();
+    if (fast.bytes && (!s.serializerChecked || now - s.serializerChecked >= 600000)) {
+      const expected = JSON.stringify(s.root, null, '\t');
+      if (expected !== fast.text || !Buffer.from(expected, 'utf8').equals(fast.bytes())) { s.serializer = null; this.notifyError(Error('빠른 저장 글이 기본 방식과 달라 기본 방식으로 저장합니다.')); return S.known(expected, s.root); }
+      s.serializerChecked = now;
+    }
+    s.saveStats = fast.stats;
+    return S.known(fast.text, s.root, fast.bytes || undefined);
   }
   capture(s) {
     if (s.capturing || s.switching) return;
@@ -678,6 +699,7 @@ module.exports = class CanvasPortal extends Plugin {
       // importData updates nodes/edges but does not adopt new top-level metadata.
       s.c.data = M.clone(data);
       s.c.importData(M.clone(data), true);
+      M.settleZOrder(s.c, (data.nodes||[]).map(n => n.id));
       s.c.getData();
       const history = s.histories.get(s.current || 'main');
       s.c.history.data = history?.data.length ? M.clone(history.data) : [M.graph(data)];
@@ -702,23 +724,25 @@ module.exports = class CanvasPortal extends Plugin {
       this.flushEditors(s);this.capture(s);const p=s.root.canvasPortal.portals[id];if(!p)throw Error('포탈 정보가 없습니다.');
       if(!this.currentData(s).nodes.some(n=>M.ref(n)?.id===id&&M.ref(n)?.role==='entry'))throw Error('현재 공간의 입장 카드가 아닙니다.');
       if(p.type==='link'){await this.enterLink(s,p);return;}
-      await s.v.save();
-      const savedRoot=JSON.stringify(s.root);
+      if(s.v.dirty!==false)await s.v.save();
+      // Compare the text that would be written, before and after the switch. Unchanged
+      // cards reuse their remembered text, so this replaces two deep copies of the root.
+      const savedText=this.saveText(s);
       this.rememberHistory(s);
       s.stack.push({parentId:s.current});s.current = id; this.show(s, p.graph); this.decorate(s);
       this.selectLeftmostCard(s);s.c.zoomToFit();
-      s.c.wrapperEl.focus();this.capture(s);if(JSON.stringify(s.root)!==savedRoot)await s.v.save();
+      s.c.wrapperEl.focus();this.capture(s);if(this.saveText(s)!==savedText)await s.v.save();
     } catch (e) { this.notifyError(e); } finally { s.busy = false; }
   }
   async leave(s) {
     if (s.busy || !s.current) return; s.busy = true;
     try {
       const p=s.root.canvasPortal.portals[s.current],entryId=p.entryId;
-      this.flushEditors(s);this.capture(s);await s.v.save();const savedRoot=JSON.stringify(s.root);this.rememberHistory(s);s.current=s.stack.pop()?.parentId??p.parentId??null;this.show(s,this.displayData(s));this.decorate(s);
+      this.flushEditors(s);this.capture(s);if(s.v.dirty!==false)await s.v.save();const savedText=this.saveText(s);this.rememberHistory(s);s.current=s.stack.pop()?.parentId??p.parentId??null;this.show(s,this.displayData(s));this.decorate(s);
       const entry = s.c.nodes.get(entryId);
       if (!entry) throw Error('돌아갈 입장 포탈 카드를 찾을 수 없습니다.');
       s.c.selectOnly(entry); s.c.zoomToSelection();
-      s.c.wrapperEl.focus();this.capture(s);if(JSON.stringify(s.root)!==savedRoot)await s.v.save();
+      s.c.wrapperEl.focus();this.capture(s);if(this.saveText(s)!==savedText)await s.v.save();
     } catch (e) { this.notifyError(e); } finally { s.busy = false; }
   }
   leaveActive(){const s=this.active();if(s?.preview)return;if(s?.current)this.leave(s);else if(s?.linkBack)this.leaveLink(s);}

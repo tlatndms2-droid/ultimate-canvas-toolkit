@@ -14,7 +14,26 @@ export function swapCards(input:CanvasData,id:string,down:boolean,tolerance:numb
 }
 export interface SizeSettings { resizeStep:number; swapTolerance:number; width:number|null; height:number|null }
 interface Host { app:App; settings:SizeSettings; register(cb:()=>void):void }
-function snapshotKey(value:unknown):string|undefined{return JSON.stringify(value,(_key,item)=>item&&typeof item==='object'&&!Array.isArray(item)?Object.fromEntries(Object.keys(item).sort().map(key=>[key,item[key]])):item);}
+export function snapshotKey(value:unknown):string|undefined{return JSON.stringify(value,(_key,item)=>item&&typeof item==='object'&&!Array.isArray(item)?Object.fromEntries(Object.keys(item).sort().map(key=>[key,item[key]])):item);}
+// Same result as snapshotKey(a)===snapshotKey(b), without building two strings of the whole Canvas.
+// Stops at the first difference and reuses identical references (long text is usually shared).
+export function sameSnapshot(a:unknown,b:unknown):boolean{
+ if(a===b)return true;
+ const ta=typeof a,tb=typeof b;
+ if(a===undefined||b===undefined||ta==='function'||tb==='function')return a===b||((a===undefined||ta==='function')&&(b===undefined||tb==='function'));
+ if(typeof (a as any)?.toJSON==='function'||typeof (b as any)?.toJSON==='function')return snapshotKey(a)===snapshotKey(b);
+ if(a===null||b===null||ta!=='object'||tb!=='object'){
+  if(ta==='number'&&tb==='number'&&!Number.isFinite(a as number)&&!Number.isFinite(b as number))return true;
+  if(ta==='number'&&!Number.isFinite(a as number))return b===null;
+  if(tb==='number'&&!Number.isFinite(b as number))return a===null;
+  return false;}
+ const aa=Array.isArray(a),ab=Array.isArray(b);if(aa!==ab)return false;
+ if(aa){const x=a as unknown[],y=b as unknown[];if(x.length!==y.length)return false;for(let i=0;i<x.length;i++){const u=x[i],v=y[i];const un=u===undefined||typeof u==='function',vn=v===undefined||typeof v==='function';if(un||vn){if(un!==vn&&!(un&&v===null)&&!(vn&&u===null))return false;continue;}if(!sameSnapshot(u,v))return false;}return true;}
+ const x=a as Record<string,unknown>,y=b as Record<string,unknown>;let count=0;
+ for(const key in x){if(!Object.prototype.hasOwnProperty.call(x,key))continue;const u=x[key];if(u===undefined||typeof u==='function')continue;count++;if(!Object.prototype.hasOwnProperty.call(y,key))return false;if(!sameSnapshot(u,y[key]))return false;}
+ for(const key in y){if(!Object.prototype.hasOwnProperty.call(y,key))continue;const v=y[key];if(v===undefined||typeof v==='function')continue;count--;}
+ return count===0;
+}
 export class SizeController {
  private hold:{c:any;id:string;key:string;before:CanvasData}|null=null;
  private disposed=false;
@@ -24,7 +43,7 @@ export class SizeController {
  observe(c:any){
   if(!this.canvases.has(c)){
    this.canvases.add(c);const history=c.history,original=history.push,controller=this;
-   const wrapper=function(this:any,data:CanvasData){if(controller.hold?.c===c)return;if(snapshotKey(this.data[this.current])===snapshotKey(data))return;return original.call(this,data);};
+   const wrapper=function(this:any,data:CanvasData){if(controller.hold?.c===c)return;if(sameSnapshot(this.data[this.current],data))return;return original.call(this,data);};
    history.push=wrapper;registerRuntimeCleanup(this.host,c,()=>{if(history.push===wrapper)history.push=original;});
   }
 
@@ -56,8 +75,8 @@ export class SizeController {
   const epoch=this.fitEpoch,before:CanvasData=structuredClone(c.getData()),after=structuredClone(before);
   try{
    for(const n of nodes){const size=await this.autoFit(c,n);if(size)Object.assign(after.nodes.find(v=>v.id===n.id)!,size);}
-   if(this.disposed||epoch!==this.fitEpoch||c.readonly||snapshotKey(before)!==snapshotKey(c.getData()))return;
-   if(snapshotKey(before)!==snapshotKey(after)){
+   if(this.disposed||epoch!==this.fitEpoch||c.readonly||!sameSnapshot(before,c.getData()))return;
+   if(!sameSnapshot(before,after)){
     c.requestPushHistory.cancel?.();c.pushHistory(before);
     for(const n of nodes){const size=after.nodes.find(v=>v.id===n.id)!;n.resize({width:size.width,height:size.height});}
     c.requestPushHistory.cancel?.();c.pushHistory(c.getData());c.requestSave(false);

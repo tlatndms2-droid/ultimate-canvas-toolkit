@@ -1,4 +1,29 @@
-const clone = value => JSON.parse(JSON.stringify(value));
+// Same result as JSON.parse(JSON.stringify(value)), but strings are shared instead of re-encoded.
+// Large Canvases carry megabytes of text (web previews, portal graphs), so a JSON round trip on
+// every save was one of the heaviest Portal costs.
+const jsonValue = (value, key, holder, seen) => {
+  if (value && typeof value === 'object' && typeof value.toJSON === 'function') value = value.toJSON(key);
+  if (value === null || value === undefined) return value === null ? null : undefined;
+  const type = typeof value;
+  if (type === 'string' || type === 'boolean') return value;
+  if (type === 'number') return Number.isFinite(value) ? value : null;
+  if (type === 'bigint') throw new TypeError('Do not know how to serialize a BigInt');
+  if (type !== 'object') return undefined;
+  if (value instanceof Number || value instanceof String || value instanceof Boolean) return jsonValue(value.valueOf(), key, holder, seen);
+  if (seen.has(value)) throw new TypeError('Converting circular structure to JSON');
+  seen.add(value);
+  try {
+    if (Array.isArray(value)) {
+      const out = new Array(value.length);
+      for (let i = 0; i < value.length; i++) { const item = jsonValue(value[i], String(i), value, seen); out[i] = item === undefined ? null : item; }
+      return out;
+    }
+    const out = {};
+    for (const k of Object.keys(value)) { const item = jsonValue(value[k], k, value, seen); if (item !== undefined) out[k] = item; }
+    return out;
+  } finally { seen.delete(value); }
+};
+const clone = value => { const out = jsonValue(value, '', undefined, new Set()); if (out === undefined) throw new SyntaxError('"undefined" is not valid JSON'); return out; };
 const uid = () => globalThis.crypto.randomUUID().replaceAll('-', '');
 const ref = node => node?.canvasPortalRef;
 const graph = data => ({ nodes: clone(data.nodes || []), edges: clone(data.edges || []), ...(data.canvasMindmap?{canvasMindmap:clone(data.canvasMindmap)}:{}) });
@@ -195,4 +220,23 @@ function movePortals(data,ids,parentId=null,destinationId=null,destinationData=n
   if(destinationData)for(const id of moving)delete source.canvasPortal.portals[id];
   validate(source);validate(target);return {root:source,target,nodes,edges};
 }
-module.exports = { clone, uid, ref, graph, title, cardText, fileTitle, syncLinkNames, normalizeGroups, rootData, createSelect, createPortal, space, bounds, overlaps, clonePortal, descendants, restoreItems, unportal, pasteTransfer, validate, deletePortals, movePortals, selectedEntries };
+// Equality of two JSON-shaped values (as produced by clone). Stops at the first difference.
+const same = (a, b) => { if (a === b) return true; if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false; if (Array.isArray(a)) { if (!Array.isArray(b) || a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (!same(a[i], b[i])) return false; return true; } if (Array.isArray(b)) return false; const ka = Object.keys(a), kb = Object.keys(b); if (ka.length !== kb.length) return false; for (let i = 0; i < ka.length; i++) if (ka[i] !== kb[i] || !same(a[ka[i]], b[ka[i]])) return false; return true; };
+// Obsidian gives a card its stacking number the first time it is drawn, and saves cards in
+// that order. Opening a Canvas therefore moved every card that happened to be on screen to the
+// end of the file, so an unchanged 72MB Canvas was rewritten on every open. Number the cards in
+// the order they were loaded (or the given order) before anything is drawn. Groups keep
+// Obsidian's own rule (larger groups underneath).
+const settleZOrder = (canvas, order) => {
+  if (!canvas || !canvas.nodes || typeof canvas.nodes.values !== 'function') return;
+  const list = order ? order.map(id => canvas.nodes.get(id)).filter(Boolean) : [...canvas.nodes.values()];
+  let counter = Number.isFinite(canvas.zIndexCounter) ? canvas.zIndexCounter : 0;
+  for (const n of list) {
+    const group = n.nodeEl?.classList?.contains('canvas-node-group');
+    if (group) { if (typeof n.renderZIndex === 'function') n.renderZIndex(); else n.zIndex = Math.round(-n.width * n.height); continue; }
+    n.zIndex = ++counter;
+    if (typeof n.renderZIndex === 'function') n.renderZIndex();
+  }
+  canvas.zIndexCounter = counter;
+};
+module.exports = { settleZOrder, clone, same, uid, ref, graph, title, cardText, fileTitle, syncLinkNames, normalizeGroups, rootData, createSelect, createPortal, space, bounds, overlaps, clonePortal, descendants, restoreItems, unportal, pasteTransfer, validate, deletePortals, movePortals, selectedEntries };
