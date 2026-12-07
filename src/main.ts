@@ -35,6 +35,9 @@ export default class UctPlugin extends Plugin {
   writeJSON(relative:string,data:any):Promise<void>{const raw=JSON.stringify(data,null,2),library=relative===this.rootDir+'/library.json',palette=relative===this.rootDir+'/modules/palette/data.json';const write=queueJsonWrite(this.queues,relative,join(this.basePath,relative),raw,library||palette);return library?write.then(()=>{this.savedLibraryJSON=raw;}):write;}
   /** Bumped on every save so Mini can tell it is stale without turning the whole 50MB+ library into text. */
   libraryRevision=0;
+  // A write cut off by closing Obsidian leaves library.json.<id>.tmp behind (13~55MB each) and nothing
+  // else ever removes it. Clear ones older than a minute so a write in progress is never touched.
+  async removeStaleTemps(){const dir=join(this.basePath,this.rootDir);try{for(const name of await fs.readdir(dir)){if(!/^library.json.[0-9a-f-]{36}.tmp$/.test(name))continue;const full=join(dir,name);if(Date.now()-(await fs.stat(full)).mtimeMs>60000)await fs.rm(full,{force:true});}}catch(error){console.warn('UCT: could not clear leftover library temp files',error);}}
   async saveLibrary(){this.libraryRevision++;this.bindLibrary();const before=this.savedLibraryJSON;await this.writeJSON(this.rootDir+'/library.json',this.library);if(before!==this.savedLibraryJSON&&!this.stopped)this.mini?.refresh();}
   async flushPalette(){const palette=this.palette;if(palette.store.saveTimer!==null)window.clearTimeout(palette.store.saveTimer);palette.store.saveTimer=null;const data=paletteSettings(palette.store.data);await palette.saveData(data);await this.saveLibrary();}
   bindLibrary(){if(this.palette){this.palette.store.data.items=this.library.items;this.palette.store.data.pendingItemIds=Object.values(this.library.items).filter(i=>i.folderId===null).map(i=>i.id);}}
@@ -59,6 +62,7 @@ export default class UctPlugin extends Plugin {
     }));
     const persisted=await this.readJSON(this.rootDir+'/library.json');if(persisted){validateLibrary(persisted);this.library={...emptyLibrary(),...persisted,ui:{...emptyLibrary().ui,...persisted.ui}};}
     this.savedLibraryJSON=JSON.stringify(this.library,null,2);
+    void this.removeStaleTemps();
     this.metadataEditor=new MetadataEditor(this);this.mini=new UctMini(this);this.placement=new MiniPlacement(this);
     // Root capture handlers claim only their node types. Original Portal,
     // Mindmap media and PDF handlers retain their own protected scopes.
