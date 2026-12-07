@@ -45,13 +45,13 @@ export class TextScrapHighlights {
 function buildDecorations(view: EditorView, plugin: CanvasPalettePlugin): DecorationSet {
   const builder: Array<{ from: number; to: number; decoration: Decoration }> = [];
   const text = view.state.doc.toString();
-  // Only mark text collected from this very file. Matching the words alone painted the same sentence
-  // in unrelated notes.
+  // In a note, only mark text collected from that very note: matching the words alone painted the same
+  // sentence in unrelated notes. Canvas card editors carry no file here, so they keep matching by words.
   const editorPath = view.state.field(editorInfoField, false)?.file?.path;
   for (const item of plugin.store.allItems()) {
     if (item.type !== "card" || !item.origin.textRange || !item.content) continue;
     const sourcePath = item.origin.filePath ?? item.origin.canvasPath;
-    if (!editorPath || sourcePath !== editorPath) continue;
+    if (editorPath && sourcePath !== editorPath) continue;
     const from = positionToOffset(view, item.origin.textRange.from.line, item.origin.textRange.from.ch, item.content, text);
     if (from < 0) continue;
     const to = Math.min(view.state.doc.length, from + item.content.length);
