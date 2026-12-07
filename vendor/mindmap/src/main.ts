@@ -7,7 +7,6 @@ import { insertFile,canInsertFile } from './file-insert-data';
 import { SettingsTransfer } from './settings-transfer';
 import { settingsOnly } from './settings-backup';
 import { arrangeSelection } from './arrange';
-import { CanvasPanels } from './panels';
 import { Menu, Notice, Plugin, PluginSettingTab, Setting } from 'obsidian';
 import { createLayout, sources, type CanvasData, type Direction } from './layout';
 import { EditorCamera } from './editor-camera';
@@ -15,14 +14,13 @@ import { SelectionHistory } from './selection-history';
 import { SizeController } from './size';
 import { NavigationController, nearestCard } from './navigation';
 type Canvas = any;
-interface Settings { arrangeRange:number; arrangeDepth:number; mode: 'create'|'connect'; width: number|null; height:number|null; gap:number; origins:Record<string,string>;resizeStep:number;swapTolerance:number;panDuration:number;panStep:number;zoomStepPercent:number;followCaret:boolean;editMinZoom:number;autoFocusOnEdit:boolean;customColors:string[];managerSize:{width:number;height:number}|null }
+interface Settings { arrangeRange:number; arrangeDepth:number; mode: 'create'|'connect'; width: number|null; height:number|null; gap:number; origins:Record<string,string>;resizeStep:number;swapTolerance:number;panDuration:number;panStep:number;zoomStepPercent:number;followCaret:boolean;editMinZoom:number;autoFocusOnEdit:boolean;managerSize:{width:number;height:number}|null }
 const settingDefaults={arrangeRange:3,arrangeDepth:1,mode:'create' as const,width:null as number|null,height:null as number|null,gap:100,resizeStep:20,swapTolerance:40,panDuration:250,panStep:60,zoomStepPercent:(2**0.1-1)*100,followCaret:true,editMinZoom:100,autoFocusOnEdit:true};
 interface Hold { key:string; timer:number; canvas:Canvas; anchor:string; consumed:boolean }
 interface MenuState { el:HTMLElement; values:string[]; index:number; kind:'mode'|'source'; canvas:Canvas; anchor:string }
 export default class CanvasMindmap extends Plugin {
  readonly implementationStage = 4;
- settings:Settings={...settingDefaults,origins:{},customColors:[],managerSize:null};
- private panels!:CanvasPanels;
+ settings:Settings={...settingDefaults,origins:{},managerSize:null};
  private fileInsert!:FileInsertMenu;
  private sizes!:SizeController;
  private navigation!:NavigationController;
@@ -44,7 +42,6 @@ export default class CanvasMindmap extends Plugin {
  private docs=new WeakSet<Document>();
  private canvasInputs=new WeakSet<object>();
  private inputScopes=new WeakMap<object,()=>void>();
- private colorCommands=new Set<string>();
  private saveChain=Promise.resolve();
  private drawingSuspended=false;
  async onload() {
@@ -52,11 +49,8 @@ export default class CanvasMindmap extends Plugin {
   this.sizes=new SizeController(this);
   this.cardMedia=new CardMedia(this.app,()=>this.current());this.register(()=>this.cardMedia.dispose());
   this.navigation=new NavigationController(this);
-  this.panels=new CanvasPanels(this,this.navigation);
   this.fileInsert=new FileInsertMenu(this.app,(c,id,file)=>this.convertFile(c,id,file.path),()=>this.current(),cb=>this.register(cb));
-  this.addCommand({id:'insert-file-card',name:'카드에 파일 넣기 / 교체',hotkeys:[{modifiers:['Alt'],key:'i'}],checkCallback:checking=>{const c=this.current(),n=c&&this.selected(c);if(!n||c.readonly||!canInsertFile(n.getData())||[...c.nodes.values()].some((v:any)=>v.isEditing)||document.activeElement?.closest('input,textarea,[contenteditable="true"],.modal-container'))return false;if(!checking){this.reset();this.clearConnectHint();this.panels.close(false);this.fileInsert.toggle(c,n)}return true;}});
-  for(const [id,name,key,kind] of [['color-palette','색상 팔레트 열기/닫기','c','palette']] as const)this.addCommand({id,name,hotkeys:[{modifiers:kind==='palette'?['Ctrl','Shift']:['Alt'],key}],checkCallback:checking=>{const c=this.current(),active=document.activeElement;if(active?.closest('input,textarea,[contenteditable="true"]')&&!active.closest('.canvas-node'))return false;if(!c||c.readonly)return false;if(!checking){this.reset();this.panels.togglePalette(c);}return true;}});
-  for(let i=1;i<=6;i++)this.addCommand({id:`apply-color-${i}`,name:`기본 색상 ${i} 적용`,checkCallback:checking=>{const c=this.current();if(!c||c.readonly||!c.selection.size||[...c.nodes.values()].some((n:any)=>n.isEditing))return false;if(!checking)this.panels.applyColor(c,String(i));return true;}});
+  this.addCommand({id:'insert-file-card',name:'카드에 파일 넣기 / 교체',hotkeys:[{modifiers:['Alt'],key:'i'}],checkCallback:checking=>{const c=this.current(),n=c&&this.selected(c);if(!n||c.readonly||!canInsertFile(n.getData())||[...c.nodes.values()].some((v:any)=>v.isEditing)||document.activeElement?.closest('input,textarea,[contenteditable="true"],.modal-container'))return false;if(!checking){this.reset();this.clearConnectHint();this.fileInsert.toggle(c,n)}return true;}});
   this.addCommand({id:'disconnect-selected-cards',name:'선택한 카드의 연결 모두 해제',hotkeys:[{modifiers:['Ctrl','Shift'],key:'d'}],checkCallback:checking=>{
    const c=this.current(),active=document.activeElement;
    if(!c||c.readonly||active?.closest('input,textarea,[contenteditable="true"]')||[...c.nodes.values()].some((n:any)=>n.isEditing))return false;
@@ -70,7 +64,6 @@ export default class CanvasMindmap extends Plugin {
   }});
   this.addCommand({id:'reverse-connection',name:'선택 카드의 연결 방향 전환',hotkeys:[{modifiers:['Ctrl','Shift'],key:'s'}],checkCallback:checking=>{const c=this.current();if(!c||c.readonly||!this.selected(c)||[...c.nodes.values()].some((n:any)=>n.isEditing)||document.activeElement?.closest('input,textarea,[contenteditable="true"],.modal-container'))return false;if(!checking&&this.shouldRunConnectionCommand()){this.openReverse(c);}return true;}});
   this.addCommand({id:'arrange-connected',name:'연결된 카드 정렬 (시험)',hotkeys:[{modifiers:['Ctrl','Shift'],key:'l'}],checkCallback:checking=>{const c=this.current();if(!c||c.readonly||![...c.selection].some((n:any)=>c.nodes.has(n.id)&&n.getData().type!=='group')||[...c.nodes.values()].some((n:any)=>n.isEditing)||document.activeElement?.closest('input,textarea,[contenteditable="true"],.modal-container'))return false;if(!checking&&this.shouldRunConnectionCommand())this.arrange(c);return true;}});
-  this.syncColorCommands();
   this.editorCamera=new EditorCamera(this);
   this.addCommand({id:'toggle-edit-auto-focus',name:'카드 입력 시 자동 포커스 켜기/끄기',callback:async()=>{const enabled=!this.settings.autoFocusOnEdit;await this.setAutoFocusOnEdit(enabled);new Notice(`카드 입력 시 자동 포커스: ${enabled?'켜짐':'꺼짐'}`);}});
   this.selections=new SelectionHistory(cb=>this.register(cb));
@@ -83,13 +76,13 @@ export default class CanvasMindmap extends Plugin {
   const observer=new MutationObserver(records=>{for(const record of records)for(const node of record.addedNodes)if(node instanceof HTMLElement){if(node instanceof HTMLIFrameElement)watch(node);for(const frame of node.querySelectorAll('iframe'))watch(frame);}});
   observer.observe(document.body,{childList:true,subtree:true});this.register(()=>observer.disconnect());
   this.registerInterval(window.setInterval(()=>{
-   const c=this.current();if(c){this.initializeDimensions(c);this.patchCanvasInput(c);this.sizes.observe(c);this.selections.observe(c);this.editorCamera.observe(c);}this.panels.observe(c);
+   const c=this.current();if(c){this.initializeDimensions(c);this.patchCanvasInput(c);this.sizes.observe(c);this.selections.observe(c);this.editorCamera.observe(c);}
    this.fileInsert.observe();this.updateCardKeys(c);
    if(this.menu)this.positionMenu();
    if(this.connectHint)this.positionConnectHint();
    if(this.linkMenu)this.positionLinkMenu();
   },100));
-  this.registerEvent(this.app.workspace.on('active-leaf-change',()=>{this.contextEditor=null;this.clearConnectHint();this.panels.close(false);this.sizes.finish();this.reset();this.altTap=null;this.clearAltRepeat();this.editorCamera.stop();}));this.register(()=>{this.contextEditor=null;this.reset();this.clearConnectHint();this.clearAltRepeat();for(const el of document.querySelectorAll<HTMLElement>('[data-cm-key]'))delete el.dataset.cmKey;for(const el of document.querySelectorAll('.cm-multi-anchor'))el.classList.remove('cm-multi-anchor');});
+  this.registerEvent(this.app.workspace.on('active-leaf-change',()=>{this.contextEditor=null;this.clearConnectHint();this.sizes.finish();this.reset();this.altTap=null;this.clearAltRepeat();this.editorCamera.stop();}));this.register(()=>{this.contextEditor=null;this.reset();this.clearConnectHint();this.clearAltRepeat();for(const el of document.querySelectorAll<HTMLElement>('[data-cm-key]'))delete el.dataset.cmKey;for(const el of document.querySelectorAll('.cm-multi-anchor'))el.classList.remove('cm-multi-anchor');});
  }
  private contextEditor:{node:any;cm:any;selection:any}|null=null;
  private toolbarSession:{c:Canvas;menu:Menu;selection:string}|null=null;
@@ -192,8 +185,7 @@ export default class CanvasMindmap extends Plugin {
   catch(error){c.importData(before,true);c.data=before;c.history.data=history.data;c.history.current=history.current;c.updateHistoryUI();c.requestSave(false);new Notice('카드를 연결하지 못했습니다. 기존 상태를 복원했습니다.');console.error('Canvas Mindmap connect failed',error);}
   return true;
  }
- syncColorCommands(){for(const id of this.colorCommands)this.removeCommand(id);this.colorCommands.clear();for(const color of this.settings.customColors){const id='apply-custom-'+color.slice(1);this.colorCommands.add(id);this.addCommand({id,name:`사용자 색상 ${color} 적용`,checkCallback:checking=>{const c=this.current();if(!c||c.readonly||!c.selection.size||[...c.nodes.values()].some((n:any)=>n.isEditing))return false;if(!checking)this.panels.applyColor(c,color);return true;}});}}
- async restoreSettings(values:any){await this.saveChain;const next={...this.settings,...settingsOnly(values)};await this.saveData(next);this.settings=next;this.reset();this.panels.close(false);}
+ async restoreSettings(values:any){await this.saveChain;const next={...this.settings,...settingsOnly(values)};await this.saveData(next);this.settings=next;this.reset();}
  setAutoFocusOnEdit(value:boolean){this.settings.autoFocusOnEdit=value;if(!value)this.editorCamera.stop();return this.persist();}
  persist(){this.saveChain=this.saveChain.then(()=>this.saveData(this.settings)).catch(()=>{new Notice('Canvas Mindmap 설정을 저장하지 못했습니다.');});return this.saveChain;}
  private attach(doc:Document){
@@ -204,7 +196,7 @@ export default class CanvasMindmap extends Plugin {
   doc.addEventListener('canvas-drawing-tool-bar:mode-change',drawingChange,true);
   registerRuntimeCleanup(this,doc,()=>doc.removeEventListener('canvas-drawing-tool-bar:mode-change',drawingChange,true));
   const pause=()=>this.editorCamera.pause(),resume=()=>this.editorCamera.resume();
-  const pointer=(e:PointerEvent)=>{this.clearAltRepeat();this.panels.outside(e.target);if(e.button===1||e.button===2)this.editorCamera.pause();else this.editorCamera.resume();};
+  const pointer=(e:PointerEvent)=>{this.clearAltRepeat();if(e.button===1||e.button===2)this.editorCamera.pause();else this.editorCamera.resume();};
   doc.addEventListener('wheel',pause,{capture:true,passive:true});doc.addEventListener('input',resume,true);doc.addEventListener('pointerdown',pointer,true);
   registerRuntimeCleanup(this,doc,()=>{doc.removeEventListener('wheel',pause,true);doc.removeEventListener('input',resume,true);doc.removeEventListener('pointerdown',pointer,true);});
   keyboardTarget.addEventListener('keydown',down as EventListener,true);keyboardTarget.addEventListener('keyup',up as EventListener,true);doc.defaultView?.addEventListener('blur',blur);
@@ -221,7 +213,7 @@ export default class CanvasMindmap extends Plugin {
    this.reset();this.clearConnectHint();this.multiAnchor=null;
    this.toolbarSession?.menu.hide();this.toolbarSession=null;
    this.sizes.finish();this.sizes.cancelPendingFit();this.navigation.cancel();this.editorCamera.stop();
-   this.panels.close(false);this.fileInsert.close();this.cardMedia.dispose();this.updateCardKeys(null);
+   this.fileInsert.close();this.cardMedia.dispose();this.updateCardKeys(null);
   }
   return true;
  }
@@ -263,7 +255,6 @@ export default class CanvasMindmap extends Plugin {
     if(this.toolbarKey(e,c))return false;
     if(this.holdMenuKey(e))return false;
     if(this.fileInsert.key(e))return false;
-    if(this.panels.capturesCanvasKeys(c)&&this.panels.key(e))return false;
     if(this.linkMenuKey(e,c)||this.connectionKey(e,c))return false;
     if(this.mediaKey(e,c))return false;
     if(binding.modifiers!=='Shift')return original(e,...args);
@@ -286,7 +277,6 @@ export default class CanvasMindmap extends Plugin {
   if(document.querySelector('.menu'))return;
   if(this.holdMenuKey(e))return;
   if(this.fileInsert.key(e))return;
-  if(this.panels.key(e))return;
   const c=this.current();if(!c||c.readonly||e.isComposing)return;const n=this.selected(c);
   const target=e.target as HTMLElement;
   const editing=[...c.nodes.values()].some((node:any)=>node.isEditing);
