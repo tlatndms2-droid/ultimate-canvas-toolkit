@@ -234,13 +234,17 @@ export default class CanvasMindmap extends Plugin {
   // Native import reuses a node by ID even when its type changes. Recreate only
   // text/file replacements so conversion and native Undo use the proper view.
   const originalImport=c.importData;
+  // If another module wrapped importData after us, unload cannot take this wrapper off. It then only
+  // passes through, so turning UCT off and on does not run the Mindmap work twice.
+  let stopped=false;
   const importWithTypes=function(this:any,data:CanvasData,...args:any[]){
+   if(stopped)return originalImport.call(this,data,...args);
    for(const item of data?.nodes||[]){const node=this.nodes.get(item.id),type=node?.getData().type;
     if(node&&type!==item.type&&['text','file'].includes(type)&&['text','file'].includes(item.type))this.removeNode(node);
    }
    return originalImport.call(this,data,...args);
   };
-  c.importData=importWithTypes;registerRuntimeCleanup(this,c,()=>{if(c.importData===importWithTypes)c.importData=originalImport;});
+  c.importData=importWithTypes;registerRuntimeCleanup(this,c,()=>{stopped=true;if(c.importData===importWithTypes)c.importData=originalImport;});
   this.inputScopes.get(c.view.scope)?.();
   const cleanups:Array<()=>void>=[];
   const cleanup=()=>{for(const cb of cleanups.reverse())cb();cleanups.length=0;};
