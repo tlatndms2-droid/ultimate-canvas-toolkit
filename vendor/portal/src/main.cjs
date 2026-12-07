@@ -211,11 +211,15 @@ module.exports = class CanvasPortal extends Plugin {
     try{
       const store=this.backupStore();
       for(const s of this.sessions.values()){this.flushEditors(s);this.capture(s);await s.v.save();}
-      const records=[];for(const f of this.canvasFiles()){const root=JSON.parse(await this.app.vault.read(f));if(Object.keys(root.canvasPortal?.portals||{}).length)records.push(B.record(f.path,root));}
+      const records=[],skipped=[];for(const f of this.canvasFiles()){
+        // One canvas with broken portal data used to stop the whole backup. Skip it and name it instead.
+        try{const root=JSON.parse(await this.app.vault.read(f));if(Object.keys(root.canvasPortal?.portals||{}).length)records.push(B.record(f.path,root));}
+        catch(e){skipped.push(`${f.path} (${e.message})`);console.warn('Canvas Portal backup skipped',f.path,e);}
+      }
       if(!records.length)throw Error('백업할 포탈이 없습니다. 이전 백업은 유지합니다.');
       const fingerprint=B.digest(JSON.stringify(records));if(automatic&&fingerprint===this.backupFingerprint)return true;
       const result=await store.write(records);this.backupFingerprint=fingerprint;
-      this.settings.backupStatus=`${prepare?'제거 준비 완료':'백업 완료'} · ${new Date(result.createdAt).toLocaleString()} · Canvas ${records.length}개`;
+      this.settings.backupStatus=`${prepare?'제거 준비 완료':'백업 완료'} · ${new Date(result.createdAt).toLocaleString()} · Canvas ${records.length}개`+(skipped.length?` · 건너뜀 ${skipped.length}개: ${skipped.join(', ')}`:'');
       await this.saveData(this.settings);if(!automatic)new Notice(this.settings.backupStatus);return true;
     }catch(e){this.settings.backupStatus='백업 실패 · '+e.message;await this.saveData(this.settings);new Notice(this.settings.backupStatus);return false;}
     finally{this.backupBusy=false;}

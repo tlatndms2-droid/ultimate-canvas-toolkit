@@ -2,6 +2,9 @@ const M=require('./model.cjs');
 const fs=require('node:fs/promises'),path=require('node:path'),crypto=require('node:crypto');
 const digest=text=>crypto.createHash('sha256').update(text).digest('hex');
 const canonical=value=>JSON.stringify(value,(_key,item)=>item&&typeof item==='object'&&!Array.isArray(item)?Object.fromEntries(Object.keys(item).sort().map(k=>[k,item[k]])):item);
+// Canvas Outliner stamps its own id into every canvas file it sees, backup files included.
+// That stamp is not portal content, so leave it out when checking a backup file.
+const withoutOutliner=graph=>{const copy={...graph};delete copy.canvasOutliner;return copy;};
 const safe=name=>name.replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').slice(0,80);
 function relative(value){
   if(typeof value!=='string'||!value.trim()||value!==value.trim()||value.includes('\\')||value.includes(':')||value.split('/').some(x=>!x||x==='.'||x==='..'||x.startsWith('.')))throw Error('Vault 안의 일반 폴더 경로를 입력하세요. 예: Canvas Portal Backups');
@@ -58,7 +61,7 @@ class Store{
           // Opening an ordinary Canvas can rewrite whitespace/property order.
           // Verify its content against the checksummed snapshot, never accept edits.
           expected||=makeBundle(payload.records,this.folder,payload.createdAt).files;
-          if(!expected.has(name)||canonical(graph)!==canonical(JSON.parse(expected.get(name))))throw Error('content mismatch');
+          if(!expected.has(name)||canonical(withoutOutliner(graph))!==canonical(withoutOutliner(JSON.parse(expected.get(name)))))throw Error('content mismatch');
         }
       }catch{throw Error(`백업 파일 손상: ${name}`);}
       M.validate(graph);
