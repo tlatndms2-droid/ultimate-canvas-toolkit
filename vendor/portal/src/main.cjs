@@ -839,6 +839,10 @@ module.exports = class CanvasPortal extends Plugin {
     await this.writeMoveFiles(s,beforeText,afterText,external);
     s.lifecycleSequence=revision;s.lifecycleRevision=revision;
     await this.commitRoot(s,root,[],false);this.capture(s);
+    // Leave a history record for the state right after the move, tagged with the new revision. Without
+    // it the next edit's undo target was the pre-move record, so every Ctrl+Z after a move was routed to
+    // "undo the move" and refused.
+    s.c.pushHistory(s.c.getData());
     s.lifecycleDedup=true;
     // Native history stores visible cards only. Keep a snapshot only for a move boundary.
     s.lifecycleRecords??=new Map();s.lifecycleRecords.set(revision,{previous,revision,parent:s.current,before,after:M.clone(s.root),external});
