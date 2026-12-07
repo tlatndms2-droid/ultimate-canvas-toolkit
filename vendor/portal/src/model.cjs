@@ -239,4 +239,7 @@ const settleZOrder = (canvas, order) => {
   }
   canvas.zIndexCounter = counter;
 };
-module.exports = { settleZOrder, clone, same, uid, ref, graph, title, cardText, fileTitle, syncLinkNames, normalizeGroups, rootData, createSelect, createPortal, space, bounds, overlaps, clonePortal, descendants, restoreItems, unportal, pasteTransfer, validate, deletePortals, movePortals, selectedEntries };
+// A Canvas just created by Obsidian is an empty file; Obsidian opens it as an empty board, so the
+// portal layer must accept it too instead of failing JSON.parse and leaving an empty tab.
+const parseCanvas = text => text.trim() ? JSON.parse(text) : { nodes: [], edges: [] };
+module.exports = { settleZOrder, clone, parseCanvas, same, uid, ref, graph, title, cardText, fileTitle, syncLinkNames, normalizeGroups, rootData, createSelect, createPortal, space, bounds, overlaps, clonePortal, descendants, restoreItems, unportal, pasteTransfer, validate, deletePortals, movePortals, selectedEntries };

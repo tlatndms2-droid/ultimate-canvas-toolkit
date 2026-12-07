@@ -79,7 +79,8 @@ module.exports = class CanvasPortal extends Plugin {
     this.installViewState();
     const local=require('node:path').join(process.env.LOCALAPPDATA||require('node:os').homedir(),'CanvasPortalSafety',S.hash(this.app.vault.adapter.basePath));
     this.safety=S.install(this.app.vault.adapter,local,e=>this.notifyError(e));
-    this.register(()=>this.safety.dispose());
+    // Not registered: Obsidian runs registered cleanups before onunload, which would remove the
+    // safe write before detach() saves and let the plain write empty the Canvas. onunload disposes it.
     this.addSettingTab(new PortalSettings(this.app, this));
     this.addCommand({ id: 'create-select-portal', name: 'Create Portal · 선택 자료 묶기', checkCallback: checking => {
       const s = this.active(); const enabled = !!s && !s.preview && !s.c.readonly && [...s.c.selection].some(n => s.c.nodes.has(n.id) && M.ref(n.getData())?.role!=='exit');
@@ -329,7 +330,10 @@ module.exports = class CanvasPortal extends Plugin {
     }
     const s = { v, c, path: v.file.path, root, current: null, stack:[], archives:new Map(), menuUndos:new Map(), busy: false, switching: false, histories: new Map(), nodeUndos: new Map(), portalNodes: new Set(), nodesDirty: true, undo: [], frame: null };
     this.sessions.set(v, s);
-    if(root.canvasPortal&&this.safety){s.migrationReady=this.safety.store.preserve(s.path,JSON.stringify(root));s.migrationReady.catch(e=>this.notifyError(e));}
+    // The recovery copy keeps the text just loaded instead of serializing the whole root again; on a
+    // 76MB Canvas that stringify plus the parse in preserve() froze opening for about half a second.
+    // known() records its summary from root, which was built from this same text.
+    if(root.canvasPortal&&this.safety){const text=typeof loadedText==='string'&&loadedText?S.known(loadedText,root):JSON.stringify(root);s.migrationReady=this.safety.store.preserve(s.path,text);s.migrationReady.catch(e=>this.notifyError(e));}
     M.normalizeGroups(root);
     const replace = (object, key, factory) => {
       const had = Object.hasOwn(object, key), original = object[key]; if (typeof original !== 'function') return;
@@ -350,9 +354,9 @@ module.exports = class CanvasPortal extends Plugin {
     });
     replace(v, 'setViewData', original => (text, clear) => {
       if(s.lifecycleWriting)return;
-      const parsed = JSON.parse(text);
+      const parsed = M.parseCanvas(text);
       if (parsed.canvasPortal && parsed.canvasPortal.version !== 1) throw Error('지원하지 않는 포탈 데이터 버전');
-      if(Object.values(parsed.canvasPortal?.portals||{}).some(p=>p.type==='group')){s.migrationReady=this.safety.store.preserve(v.file.path,text);s.migrationReady.catch(e=>this.notifyError(e));M.normalizeGroups(parsed);text=JSON.stringify(parsed);}
+      if(Object.values(parsed.canvasPortal?.portals||{}).some(p=>p.type==='group')){if(this.safety){s.migrationReady=this.safety.store.preserve(v.file.path,text);s.migrationReady.catch(e=>this.notifyError(e));}M.normalizeGroups(parsed);text=JSON.stringify(parsed);}
       // A save from another tab reloads this view too. Keep its current portal
       // and camera when that space still exists in the same Canvas.
       const sameFile=s.path===v.file?.path,current=sameFile&&s.current&&parsed.canvasPortal?.portals[s.current]?s.current:null;
@@ -790,10 +794,16 @@ module.exports = class CanvasPortal extends Plugin {
     if(s.busy||s.preview||s.c.readonly)return;
     this.flushEditors(s);this.capture(s);
     const host=s.c.wrapperEl.createDiv({cls:'cp-placement-host cp-move-host'}),status=host.createDiv({cls:'cp-placement-status',text:'목적지 포탈을 클릭하세요 · Esc 취소'});
-    s.preview={kind:'move',host,status,ids};
+    s.preview={kind:'move',host,status,ids,target:null};
+    const entryAt=e=>{const pos=s.c.posFromEvt(e);return [...s.c.nodes.values()].reverse().find(n=>pos.x>=n.x&&pos.x<=n.x+n.width&&pos.y>=n.y&&pos.y<=n.y+n.height&&M.ref(n.getData())?.role==='entry');};
+    host.addEventListener('pointermove',e=>{
+      const node=entryAt(e),target=node&&!ids.includes(M.ref(node.getData()).id)?node:null;
+      if(target===s.preview?.target)return;
+      s.preview?.target?.nodeEl?.removeClass('cp-move-target');if(s.preview)s.preview.target=target;target?.nodeEl?.addClass('cp-move-target');
+    });
     host.addEventListener('pointerdown',async e=>{
       e.preventDefault();e.stopImmediatePropagation();if(e.button!==0||s.busy)return;
-      const pos=s.c.posFromEvt(e),node=[...s.c.nodes.values()].reverse().find(n=>pos.x>=n.x&&pos.x<=n.x+n.width&&pos.y>=n.y&&pos.y<=n.y+n.height&&M.ref(n.getData())?.role==='entry');
+      const node=entryAt(e);
       if(!node){status.setText('목적지 포탈 카드를 클릭하세요 · Esc 취소');return;}
       const id=M.ref(node.getData()).id;if(ids.includes(id)){status.setText('옮길 포탈 자신은 목적지가 될 수 없습니다 · Esc 취소');return;}
       s.busy=true;
@@ -907,7 +917,7 @@ module.exports = class CanvasPortal extends Plugin {
     p.ghosts.empty();const area=s.c.wrapperEl.getBoundingClientRect(),zoom=2**s.c.zoom;
     for(const n of nodes.length?nodes:[{x:pos.x,y:pos.y,width:160,height:80,text:'빈 포탈 해제'}]){const el=p.ghosts.createDiv({cls:'cp-placement-node',text:(n.label||(n.type==='file'?n.file:M.title(n.text))||'카드').slice(0,60)});Object.assign(el.style,{left:`${(n.x-s.c.x)*zoom+s.c.canvasRect.cx-area.left}px`,top:`${(n.y-s.c.y)*zoom+s.c.canvasRect.cy-area.top}px`,width:`${n.width*zoom}px`,height:`${n.height*zoom}px`});}
   }
-  cancelPreview(s){if(!s.preview)return;s.preview.host.remove();s.preview=null;s.c.wrapperEl.focus();}
+  cancelPreview(s){if(!s.preview)return;s.preview.target?.nodeEl?.removeClass('cp-move-target');s.preview.host.remove();s.preview=null;s.c.wrapperEl.focus();}
   detach(s) {
     s.lastPosition=this.positionState(s);s.detaching=true;
     clearTimeout(s.positionTimer);this.pendingPositions.set(s.v,s.lastPosition);
@@ -921,7 +931,7 @@ module.exports = class CanvasPortal extends Plugin {
       // Keep native Canvas serialization pointed at the canonical root on disable.
       s.c.data = M.clone(s.root);
       s.c.importData(M.clone(s.root), true); s.c.getData();
-      if(!s.preservedSource||JSON.stringify(s.root)!==s.preservedSource.baseline)s.v.save();
+      if(!s.preservedSource||JSON.stringify(s.root)!==s.preservedSource.baseline)s.detachSave=s.v.save();
     } catch (e) { this.notifyError(e); }
     s.nodeUndos.forEach(fn => fn()); s.nodeUndos.clear();
     s.menuUndos.forEach(fn=>fn());s.menuUndos.clear();
@@ -929,5 +939,8 @@ module.exports = class CanvasPortal extends Plugin {
     s.undo.reverse().forEach(fn => fn()); s.c.wrapperEl.style.removeProperty('--cp-glow');
     if (s.frame != null) cancelAnimationFrame(s.frame);
   }
-  onunload(){for(const s of this.sessions.values()){s.lastPosition=this.positionState(s);this.pendingPositions.set(s.v,s.lastPosition);try{this.flushEditors(s);this.capture(s);}catch(e){this.notifyError(e);}}this.app.workspace.saveLayout();for(const s of this.sessions.values()){s.detaching=true;if(s.linkBack){s.preservedSource=s.linkBack;s.linkBack=null;if(!s.current)this.show(s,s.root);}this.detach(s);}this.sessions.clear();}
+  onunload(){for(const s of this.sessions.values()){s.lastPosition=this.positionState(s);this.pendingPositions.set(s.v,s.lastPosition);try{this.flushEditors(s);this.capture(s);}catch(e){this.notifyError(e);}}this.app.workspace.saveLayout();for(const s of this.sessions.values()){s.detaching=true;if(s.linkBack){s.preservedSource=s.linkBack;s.linkBack=null;if(!s.current)this.show(s,s.root);}this.detach(s);}
+    // Keep the safe write installed until the detach saves have gone through it.
+    const saves=[...this.sessions.values()].map(s=>s.detachSave).filter(Boolean),safety=this.safety;this.safety=null;
+    this.sessions.clear();if(safety)Promise.allSettled(saves).finally(()=>safety.dispose());}
 };

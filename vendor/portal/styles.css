@@ -48,3 +48,5 @@
 .cp-placement-status { position:absolute; top:16px; left:50%; transform:translateX(-50%); padding:10px 16px; border-radius:8px; background:var(--background-primary); border:2px solid var(--color-green); color:var(--text-normal); box-shadow:var(--shadow-s); white-space:nowrap; }
 .cp-placement-node { position:absolute; border:2px solid var(--color-green); border-radius:8px; background:color-mix(in srgb,var(--color-green) 12%,var(--background-primary)); opacity:.85; overflow:hidden; padding:10px; color:var(--text-normal); pointer-events:none; }
 .cp-placement-host.is-blocked .cp-placement-status,.cp-placement-host.is-blocked .cp-placement-node { border-color:var(--color-red); }
+
+.canvas-node.cp-move-target .canvas-node-container { box-shadow:0 0 0 3px var(--color-red), 0 0 18px 4px rgba(var(--color-red-rgb),.55); }

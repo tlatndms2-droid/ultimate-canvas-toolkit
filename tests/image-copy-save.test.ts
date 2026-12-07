@@ -12,7 +12,7 @@ test('image export snapshots the selected folder before asynchronous copies outl
  class Adapter {getFullPath(file:string){return path.join('C:\\fixture-vault',file);}}
  class File {path:string;constructor(filePath:string){this.path=filePath;}}
  const files=new Map(['first.png','second.png'].map(name=>[name,new File(name)]));
- const result={canceled:false,get filePaths(){folderReads++;if(expired)throw Error('Object has been destroyed');return [folder];}};
+ const result={canceled:false,get filePath(){folderReads++;if(expired)throw Error('Object has been destroyed');return path.join(folder,'first.png');}};
  const module={exports:{} as any};
  vm.runInNewContext(transformSync(readFileSync('vendor/image-copy/src/main.ts','utf8'),{loader:'ts',format:'cjs'}).code,{
   module,exports:module.exports,console,process:{platform:'win32'},
@@ -21,7 +21,7 @@ test('image export snapshots the selected folder before asynchronous copies outl
    if(id==='node:path')return path;
    if(id==='node:fs/promises')return {access:async()=>{}};
    if(id==='node:child_process')return {};
-   if(id==='@electron/remote')return {dialog:{showOpenDialog:async()=>result}};
+   if(id==='@electron/remote')return {dialog:{showSaveDialog:async()=>result}};
    if(id==='./files')return {isImage:(name:string)=>name.endsWith('.png'),copyWithoutOverwrite:async(source:string,target:string)=>{
     assert.equal(typeof target,'string');
     copies.push({source,folder:target});

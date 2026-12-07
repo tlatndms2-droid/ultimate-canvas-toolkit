@@ -2,10 +2,11 @@ import {TFile,Notice} from 'obsidian';
 import type UctPlugin from './main';
 import {uid,type StoredItem} from './library';
 import {repairPortalPresentation} from './item-kind';
+import type {CollectMode} from './collect-choice';
 const M=require('../vendor/portal/src/model.cjs');
 const {serializeGroup}=require('../vendor/palette/src/canvas/group-serializer');
 
-export async function collectSelection(root:UctPlugin,cut:boolean){
+export async function collectSelection(root:UctPlugin,cut:boolean,mode?:CollectMode){
   const view=root.canvasView(),c=view?.canvas;if(!c||!view.file)throw Error('Canvas에서 자료를 먼저 선택하세요.');
   if(c.readonly)throw Error('읽기 전용 Canvas에서는 수집할 수 없습니다.');
   const selected=[...c.selection].filter((n:any)=>n.getData().canvasPortalRef?.role!=='exit').map((n:any)=>n.id);if(!selected.length)throw Error('수집할 카드를 선택하세요.');
@@ -18,16 +19,34 @@ export async function collectSelection(root:UctPlugin,cut:boolean){
   try{
     if(portalNodes.length){
       root.portal.discover();const session=root.session(view);if(!session)throw Error('포탈 공간이 아직 준비되지 않았습니다.');root.portal.capture(session);
-      const records:Record<string,any>={};for(const node of portalNodes)for(const id of M.descendants(session.root,node.canvasPortalRef.id))records[id]=structuredClone(session.root.canvasPortal.portals[id]);
-      for(const record of Object.values(records) as any[])for(const node of record.graph.nodes){const meta=root.palette.store.data.canvasNodeMetadata[path+'#uct-portal:'+record.id]?.[node.id]??session.root.uctNodeMetadata?.[record.id]?.[node.id];if(meta)node.uctMetadata=structuredClone(meta);}
-      const independent=Object.values(records).some((record:any)=>record.type==='link');
-      if(independent){const map=new Map<string,string>();for(const record of Object.values(records) as any[]){if(record.type==='link')record.target=await copyAsset(root,record.target,map,created);for(const node of record.graph.nodes)if(node.file)node.file=await copyAsset(root,node.file,map,created);}}
-      const transfer={nodes:structuredClone(selectedNodes),edges:source.edges.filter((e:any)=>ids.has(e.fromNode)&&ids.has(e.toNode)),canvasPortalTransfer:{version:1,portals:records}};
-      for(const node of transfer.nodes){const meta=root.metadata(path,node.id);if(meta)node.uctMetadata=structuredClone(meta);}
-      const group=serializeGroup(transfer.nodes,transfer.edges);const first=portalNodes[0],meta=root.metadata(path,first.id)??{};
-      let previewGroup=group;const firstPortal=records[first.canvasPortalRef.id];const singlePortal=selectedNodes.length===1;if(singlePortal&&firstPortal?.type==='select'){const nodes=firstPortal.graph.nodes.filter((n:any)=>n.canvasPortalRef?.role!=='exit');if(nodes.length)previewGroup=serializeGroup(nodes,firstPortal.graph.edges);}else if(singlePortal&&firstPortal?.target){const file=root.app.vault.getAbstractFileByPath(firstPortal.target);if(file instanceof TFile){const doc=JSON.parse(await root.app.vault.read(file));if(doc.nodes.length)previewGroup=serializeGroup(doc.nodes,doc.edges);}}
-      captures=[{id:uid(),type:'group',displayTitle:firstPortal?.name??'포탈 묶음',origin:{canvasPath:path},canvasPlacements:[],tags:[],label:meta.label??'',labelColor:meta.labelColor??'',caption:meta.caption??'',backContent:'',facesEnabled:false,createdAt:Date.now(),modifiedAt:Date.now(),group,uctPortal:{transfer,independent,assets:created},uctPreviewGroup:previewGroup}];
+      // Builds one bundle that carries each portal's hidden spaces with the visible cards picked alongside it.
+      const portalCapture=async(unitNodes:any[])=>{
+        const unitIds=new Set(unitNodes.map((n:any)=>n.id)),unitPortals=unitNodes.filter((n:any)=>n.canvasPortalRef?.role==='entry'),assets:string[]=[];
+        const records:Record<string,any>={};for(const node of unitPortals)for(const id of M.descendants(session.root,node.canvasPortalRef.id))records[id]=structuredClone(session.root.canvasPortal.portals[id]);
+        for(const record of Object.values(records) as any[])for(const node of record.graph.nodes){const meta=root.palette.store.data.canvasNodeMetadata[path+'#uct-portal:'+record.id]?.[node.id]??session.root.uctNodeMetadata?.[record.id]?.[node.id];if(meta)node.uctMetadata=structuredClone(meta);}
+        const independent=Object.values(records).some((record:any)=>record.type==='link');
+        // Copied files are listed per bundle, so removing one bundle later never deletes another bundle's copies.
+        try{if(independent){const map=new Map<string,string>();for(const record of Object.values(records) as any[]){if(record.type==='link')record.target=await copyAsset(root,record.target,map,assets);for(const node of record.graph.nodes)if(node.file)node.file=await copyAsset(root,node.file,map,assets);}}}
+        finally{created.push(...assets);}
+        const transfer={nodes:structuredClone(unitNodes),edges:source.edges.filter((e:any)=>unitIds.has(e.fromNode)&&unitIds.has(e.toNode)),canvasPortalTransfer:{version:1,portals:records}};
+        for(const node of transfer.nodes){const meta=root.metadata(path,node.id);if(meta)node.uctMetadata=structuredClone(meta);}
+        const group=serializeGroup(transfer.nodes,transfer.edges);const first=unitPortals[0],meta=root.metadata(path,first.id)??{};
+        let previewGroup=group;const firstPortal=records[first.canvasPortalRef.id];const singlePortal=unitNodes.length===1;if(singlePortal&&firstPortal?.type==='select'){const nodes=firstPortal.graph.nodes.filter((n:any)=>n.canvasPortalRef?.role!=='exit');if(nodes.length)previewGroup=serializeGroup(nodes,firstPortal.graph.edges);}else if(singlePortal&&firstPortal?.target){const file=root.app.vault.getAbstractFileByPath(firstPortal.target);if(file instanceof TFile){const doc=JSON.parse(await root.app.vault.read(file));if(doc.nodes.length)previewGroup=serializeGroup(doc.nodes,doc.edges);}}
+        return {id:uid(),type:'group',displayTitle:firstPortal?.name??'포탈 묶음',origin:{canvasPath:path},canvasPlacements:[],tags:[],label:meta.label??'',labelColor:meta.labelColor??'',caption:meta.caption??'',backContent:'',facesEnabled:false,createdAt:Date.now(),modifiedAt:Date.now(),group,uctPortal:{transfer,independent,assets},uctPreviewGroup:previewGroup};
+      };
+      if(mode==='individual'&&!cut){
+        // "개별로 저장": every picked group stays one bundle and every other picked card is its own item; a portal keeps its hidden spaces.
+        const byId=new Map<string,any>(source.nodes.map((n:any)=>[n.id,n]));const pickedGroups=selected.filter(id=>byId.get(id)?.type==='group');
+        const groupUnits=new Map<string,any[]>(pickedGroups.map(id=>[id,pal.canvas.expandGroupNodes(source.nodes,[id])]));
+        const rootGroups=pickedGroups.filter(id=>!pickedGroups.some(other=>other!==id&&groupUnits.get(other)!.some((n:any)=>n.id===id)));
+        const covered=new Set(rootGroups.flatMap(id=>groupUnits.get(id)!.map((n:any)=>n.id)));
+        const units=[...rootGroups.map(id=>({rootId:id,nodes:groupUnits.get(id)!})),...selected.filter(id=>!covered.has(id)&&byId.has(id)).map(id=>({rootId:id,nodes:[byId.get(id)]}))];
+        const plain:string[]=[];
+        for(const unit of units){if(unit.nodes.some((n:any)=>n.canvasPortalRef?.role==='entry'))captures.push(await portalCapture(unit.nodes));else plain.push(unit.rootId);}
+        if(plain.length)captures.push(...await pal.canvas.collectIds(source,path,plain));
+      }else captures=[await portalCapture(selectedNodes)];
     }else if(cut){const item=pal.canvas.groupItem(selectedNodes,source.edges,path,selectedNodes[0].id,true);if(item)captures=[item];}
+    else if(mode==='group'){const item=pal.canvas.groupItem(selectedNodes,source.edges,path,selectedNodes[0].id);if(item)captures=[item];}
     else captures=await pal.canvas.collectIds(source,path,selected);
     if(!captures.length)throw Error('보관할 수 있는 자료가 없습니다.');
     const snapshotMeta=(item:any)=>{item.id=uid();if(cut&&item.type==='group')item.cutFromCanvas=true;item.folderId=null;item.tags=[];item.canvasPlacements=[];item.origin??={};item.origin.canvasPath??=path;if(item.group)for(const meta of Object.values(item.group.nodeMetadata??{}) as any[])meta.tags=[];return item as StoredItem;};

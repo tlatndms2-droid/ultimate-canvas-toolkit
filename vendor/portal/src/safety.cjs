@@ -12,7 +12,9 @@ const recent=[];
 const registryKey=d=>Object.values(d?.canvasPortal?.portals||{}).map(p=>p.id+'>'+(p.parentId||'')).sort().join('|');
 function summary(text){
   if(typeof text!=='string')return {valid:false,portal:false,content:false,hash:null,registry:''};
-  for(let i=0;i<recent.length;i++)if(recent[i].text===text){const hit=recent[i];if(i){recent.splice(i,1);recent.unshift(hit)}return hit.info}
+  // Obsidian hands the adapter an equal but separate copy of the text, so each lookup compared all
+  // 76MB again. After one full match keep the caller's copy, and later lookups match by identity.
+  for(let i=0;i<recent.length;i++)if(recent[i].text===text){const hit=recent[i];hit.text=text;if(i){recent.splice(i,1);recent.unshift(hit)}return hit.info}
   let info;try{const d=JSON.parse(text),valid=Array.isArray(d.nodes)&&Array.isArray(d.edges);info={valid,portal:valid&&!!d.canvasPortal,content:valid&&(d.nodes.length>0||Object.values(d.canvasPortal?.portals||{}).some(p=>p.graph?.nodes?.length)),hash:null,registry:valid?registryKey(d):''}}catch{info={valid:false,portal:false,content:false,hash:null,registry:''}}
   recent.unshift({text,info});if(recent.length>4)recent.length=4;return info;
 }
@@ -38,8 +40,8 @@ function parse(text){const info=summary(text);return info.valid?info:null}
 // window for hundreds of milliseconds per read; the bytes prove the same thing.
 const encoded=[];
 function bytes(text){
-  for(const entry of encoded)if(entry.text===text)return entry.buffer;
-  let ready=null;for(const entry of recent)if(entry.text===text&&entry.lazyBytes){try{ready=entry.lazyBytes()}catch{ready=null}entry.lazyBytes=null;break}
+  for(const entry of encoded)if(entry.text===text){entry.text=text;return entry.buffer;}
+  let ready=null;for(const entry of recent)if(entry.text===text&&entry.lazyBytes){entry.text=text;try{ready=entry.lazyBytes()}catch{ready=null}entry.lazyBytes=null;break}
   // Ready-made bytes are used only when their length is what encoding this text would give.
   const buffer=Buffer.isBuffer(ready)&&ready.length===Buffer.byteLength(text,'utf8')?ready:Buffer.from(text,'utf8');encoded.unshift({text,buffer});if(encoded.length>2)encoded.length=2;
   clearTimeout(bytes.timer);bytes.timer=setTimeout(()=>{encoded.length=0},120000);bytes.timer.unref?.();return buffer;
@@ -118,10 +120,13 @@ async function protectedWrite(full,file,before,text,store,io=fs,unchanged){
 //   - the save changes the portal registry (create, delete, unportal, clone, move);
 //   - the last copy is older than `copyIntervalMs` (5 minutes).
 // Between those, the destination is checked by size and modification time instead of being read.
+const unwrapped=Symbol('uct-safety-original');
 function install(adapter,base,onError,options={}){
   const store=new SafetyStore(base),undos=[],interval=options.copyIntervalMs??300000,now=options.now??Date.now,receipts=new Map();
   for(const method of ['write','process']){
-    const original=adapter[method],had=Object.hasOwn(adapter,method);
+    // Re-enabling while the previous session's last save is still running would wrap that wrapper; both share
+    // adapter.queue, so the inner write would wait forever for the outer one. Wrap the real method instead.
+    const previous=adapter[method]?.[unwrapped],original=previous?previous.original:adapter[method],had=previous?previous.had:Object.hasOwn(adapter,method);
     const wrapped=function(file,value,options){
       if(!file.toLowerCase().endsWith('.canvas'))return original.call(this,file,value,options);
       return this.queue(async()=>{
@@ -155,6 +160,7 @@ function install(adapter,base,onError,options={}){
       });
     };
     if(method==='write')Object.defineProperty(wrapped,guardedWrite,{value:true});
+    Object.defineProperty(wrapped,unwrapped,{value:{original,had}});
     adapter[method]=wrapped;
     undos.push(()=>{if(adapter[method]===wrapped){if(had)adapter[method]=original;else delete adapter[method]}});
   }

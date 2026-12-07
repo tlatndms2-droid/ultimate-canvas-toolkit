@@ -82,3 +82,15 @@ test('adapter propagates incoming recovery failure before destination replacemen
  const next=graph('broken incoming'),base=path.join(dir,'incoming-failure-recovery'),adapter:any={fsPromises:fs,getFullPath:()=>full,queue:(fn:any)=>fn(),write:async()=>{},process:async()=>{},applyWriteOptions:async()=>{},reconcileInternalFile:async()=>{}};
  const safety=install(adapter,base,()=>{});await safety.store.preserve('fixture.canvas',next);await fs.writeFile(path.join(base,hash('fixture.canvas'),hash(next)+'.canvas'),'damaged');try{await assert.rejects(adapter.write('fixture.canvas',next),/복구 사본 검증 실패/);assert.equal(await fs.readFile(full,'utf8'),before);assert.equal((await fs.readdir(dir)).some(n=>n.includes('.cp-save-')),false);}finally{safety.dispose();}
 }));
+
+test('re-enabling while the previous save is still queued wraps the real write once, so the shared queue cannot deadlock',()=>fixture(async({dir,full,before})=>{
+ let chain=Promise.resolve();const realWrite=async()=>{throw Error('unprotected fallback');};
+ const adapter={...mkAdapter(full),write:realWrite,queue:(action:any)=>{const run=chain.then(action);chain=run.catch(()=>{});return run;}};
+ const first=install(adapter,path.join(dir,'r1'),()=>{}),second=install(adapter,path.join(dir,'r2'),()=>{});
+ try{
+  const next=graph('after re-enable');
+  const done=await Promise.race([adapter.write('fixture.canvas',next).then(()=>'written'),new Promise(r=>setTimeout(()=>r('stuck'),3000))]);
+  assert.equal(done,'written');assert.equal(await fs.readFile(full,'utf8'),next);
+ }finally{first.dispose();second.dispose();}
+ assert.equal(adapter.write,realWrite);
+}));

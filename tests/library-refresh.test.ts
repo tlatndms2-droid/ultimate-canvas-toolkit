@@ -47,7 +47,7 @@ test('a failed earlier save defers rendering until a newer drag is finished',()=
  m.root.placement.interacting=false;m.root.placement.active=false;m.flushDeferredRefresh();assert.equal(renders,1);
 });
 test('a reconciled move retains surviving thumbnail DOM, but subsequent unrelated changes rerender',()=>{
- for(const unrelated of [false,true]){const Mini=load('src/mini.ts').UctMini,m=Object.create(Mini.prototype);let renders=0;m.root={library:{items:{b:{id:'b',content:'kept'}},folders:[],ui:{open:true}},palette:{},placement:{active:false}};m.deferredRefresh=true;m.mirroredPlacement=true;m.renderedShell=m.renderShell();m.renderedItems=new Map([['b',JSON.stringify(m.root.library.items.b)]]);m.render=()=>renders++;if(unrelated)m.root.library.items.b.content='new edit';m.flushDeferredRefresh();assert.equal(renders,unrelated?1:0);assert.equal(m.deferredRefresh,false);}
+ for(const unrelated of [false,true]){const Mini=load('src/mini.ts').UctMini,m=Object.create(Mini.prototype);let renders=0;m.root={library:{items:{b:{id:'b',content:'kept'}},folders:[],ui:{open:true}},palette:{},placement:{active:false}};m.deferredRefresh=true;m.mirroredPlacement=true;m.renderedShell=m.renderShell();m.renderedItems=new Map([['b',m.stamp(m.root.library.items.b)]]);m.render=()=>renders++;if(unrelated){m.root.library.items.b.content='new edit';m.root.libraryRevision=1;}m.flushDeferredRefresh();assert.equal(renders,unrelated?1:0);assert.equal(m.deferredRefresh,false);}
 });
 
 
@@ -55,9 +55,9 @@ test('verified row removal does not serialize surviving content before removing 
  const Mini=load('src/mini.ts',{'./library':{folderCounts:()=>new Map()},'./item-kind':{itemKind:()=>({label:'카드'})}},{window:{clearTimeout(){}}}).UctMini,m=Object.create(Mini.prototype);let removed=false,serialized=0,renders=0;
  const b={id:'b',type:'card',folderId:null,toJSON(){assert(removed,'surviving content must wait until removal is visible');serialized++;return{id:'b',type:'card',folderId:null};}};
  const card={dataset:{id:'a'},querySelector:()=>null,contains:()=>false,remove(){removed=true;}};
- m.root={library:{items:{b},folders:[],ui:{open:true}},palette:{},placement:{active:true}};m.panel={querySelectorAll:(s:string)=>s==='.uct-item'?[card]:[],querySelector:()=>null};m.previewHosts=new Map();m.list=()=>[b];m.selected=[];m.focus=null;m.anchor=null;m.renderedShell=m.renderShell();m.renderedItems=new Map([['a','{}'],['b',JSON.stringify({id:'b',type:'card',folderId:null})]]);m.render=()=>{renders++;};
+ m.root={library:{items:{b},folders:[],ui:{open:true}},palette:{},placement:{active:true}};m.panel={querySelectorAll:(s:string)=>s==='.uct-item'?[card]:[],querySelector:()=>null};m.previewHosts=new Map();m.list=()=>[b];m.selected=[];m.focus=null;m.anchor=null;m.renderedShell=m.renderShell();m.renderedItems=new Map([['a','{}'],['b',m.stamp(b)]]);m.render=()=>{renders++;};
  m.refreshPlacementState();assert(removed);assert.equal(serialized,0);assert.equal(renders,0);
- m.root.placement.active=false;m.flushDeferredRefresh();assert.equal(serialized,1);assert.equal(renders,0);assert.equal(m.deferredRefresh,false);
+ m.root.placement.active=false;m.flushDeferredRefresh();assert.equal(serialized,0,'change checks no longer turn whole items into text');assert.equal(renders,0);assert.equal(m.deferredRefresh,false);
 });
 
 test('placement preserves a scrolled list without forcing a redundant top-of-list layout',()=>{

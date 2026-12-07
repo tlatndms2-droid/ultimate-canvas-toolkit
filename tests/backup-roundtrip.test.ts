@@ -63,3 +63,16 @@ test('unchanged parent files are copied when a restored child needs a new path',
  const text=new TextDecoder().decode(target.entries.get(md.origin.filePath)!.data);assert.ok(created.some(p=>p.endsWith('image.svg')&&text.includes(p)));
  for(const [path,source]of Object.entries({...originals,'assets/image.svg':'new user image'}))assert.equal(new TextDecoder().decode(target.entries.get(path)!.data),source);
 }));
+test('a referenced empty Canvas (new 0-byte file) is backed up and restored instead of failing the backup',async()=>{
+ const dir=await fs.mkdtemp(join(tmpdir(),'uct-backup-empty-'));
+ try{const archive=join(dir,'empty.zip'),Backup=await implementation(archive),source=vault({'boards/empty.canvas':''});
+  source.root.library.items.portal={...item('portal',null,'boards/empty.canvas'),type:'group'};
+  await new Backup(source.root).save();
+  const packed=unzipSync(await fs.readFile(archive));const manifest=JSON.parse(strFromU8(packed['manifest.json']));
+  assert.deepEqual(manifest.assets.map((a:any)=>a.source),['boards/empty.canvas']);assert.equal(manifest.assets[0].size,0);
+  const target=vault({'boards/empty.canvas':'user content'}),created:string[]=[];
+  await new Backup(target.root).restoreBytes(await fs.readFile(archive),created);
+  assert.equal(created.length,1);assert.equal(new TextDecoder().decode(target.entries.get(created[0])!.data),'');
+  assert.equal(new TextDecoder().decode(target.entries.get('boards/empty.canvas')!.data),'user content');
+ }finally{await fs.rm(dir,{recursive:true,force:true});}
+});

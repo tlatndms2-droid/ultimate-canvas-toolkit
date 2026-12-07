@@ -16,3 +16,35 @@ test('legacy item-owned nested folders are not flattened',()=>{const d=emptyLibr
 test('folder badges include every descendant once but never Collect',()=>{const d=emptyLibrary();d.folders.push({id:'a',name:'a',parentId:null},{id:'b',name:'b',parentId:'a'},{id:'c',name:'c',parentId:'b'});d.items.x=item('x','a');d.items.y=item('y','b');d.items.z=item('z','c');d.items.collect=item('collect',null);const counts=folderCounts(d);assert.equal(counts.get('a'),3);assert.equal(counts.get('b'),2);assert.equal(counts.get('c'),1);deleteFolder(d,'a');assert.equal(folderCounts(d).get('unclassified'),3);});
 
 test('mixed independent portal keeps copied assets but follows ordinary sibling files',()=>{const d=emptyLibrary();d.items.p={...item('p',null),group:{nodes:[{id:'s',file:'original.png'},{id:'p',text:'portal'}],edges:[]},uctPortal:{independent:true,transfer:{nodes:[{id:'s',file:'original.png'},{id:'p',text:'portal'}],edges:[],canvasPortalTransfer:{portals:{p:{graph:{nodes:[{id:'asset',file:'copied.png'}],edges:[]}}}}}}};renameSource(d,'original.png','renamed.png');assert.equal(d.items.p.group.nodes[0].file,'renamed.png');removeSource(d,'renamed.png');assert.equal(d.items.p.group.nodes.length,1);assert.equal(d.items.p.uctPortal.transfer.canvasPortalTransfer.portals.p.graph.nodes[0].file,'copied.png');});
+test('folder subtree lists nested folders so a folder view can show its subfolders\' items',async()=>{
+ const {folderSubtree}=await import('../src/library.ts');const data=emptyLibrary();
+ data.folders.push({id:'a',name:'A',parentId:null},{id:'b',name:'B',parentId:'a'},{id:'c',name:'C',parentId:'b'},{id:'d',name:'D',parentId:null});
+ assert.deepEqual([...folderSubtree(data,'a')].sort(),['a','b','c']);assert.deepEqual([...folderSubtree(data,'d')],['d']);
+});
+test('moving a folder nests it, moves it to the top, and refuses moves into itself or its children',async()=>{
+ const {moveFolder}=await import('../src/library.ts');const data=emptyLibrary();
+ data.folders.push({id:'a',name:'A',parentId:null},{id:'b',name:'B',parentId:'a'},{id:'d',name:'D',parentId:null});
+ assert.equal(moveFolder(data,'d','b'),true);assert.equal(data.folders.find(f=>f.id==='d')!.parentId,'b');
+ assert.equal(moveFolder(data,'a','d'),false);assert.equal(moveFolder(data,'a','a'),false);assert.equal(moveFolder(data,'a','missing'),false);
+ assert.equal(moveFolder(data,'d',null),true);assert.equal(data.folders.find(f=>f.id==='d')!.parentId,null);
+ validateLibrary(data);
+});
+test('a folder can be placed before or after another folder, joining that folder\'s level',async()=>{
+ const {placeFolder}=await import('../src/library.ts');const data=emptyLibrary();
+ data.folders.push({id:'a',name:'A',parentId:null},{id:'b',name:'B',parentId:'a'},{id:'c',name:'C',parentId:null},{id:'d',name:'D',parentId:null});
+ assert.equal(placeFolder(data,'d','a','before'),true);
+ assert.deepEqual(data.folders.filter(f=>f.parentId===null).map(f=>f.id),['unclassified','d','a','c']);
+ assert.equal(placeFolder(data,'c','b','after'),true,'beside a subfolder means inside its parent');
+ assert.equal(data.folders.find(f=>f.id==='c')!.parentId,'a');assert.deepEqual(data.folders.filter(f=>f.parentId==='a').map(f=>f.id),['b','c']);
+ assert.equal(placeFolder(data,'a','b','before'),false,'a folder cannot go beside its own subfolder');assert.equal(placeFolder(data,'a','a','after'),false);
+});
+test('items dragged by hand keep that order, and new items stay on top',async()=>{
+ const {reorderItems,compareManualOrder}=await import('../src/library.ts');const data=emptyLibrary();
+ for(const [id,createdAt] of [['x',1],['y',2],['z',3]] as const)data.items[id]={id,displayTitle:id,folderId:null,origin:{},createdAt,modifiedAt:createdAt};
+ assert.equal(reorderItems(data,['x','y','z'],['z'],'x','before'),true);
+ const sorted=()=>Object.values(data.items).sort(compareManualOrder).map(i=>i.id);
+ assert.deepEqual(sorted(),['z','x','y']);
+ assert.equal(reorderItems(data,['z','x','y'],['z','x'],'y','after'),true,'several items move together');assert.deepEqual(sorted(),['y','z','x']);
+ assert.equal(reorderItems(data,['y','z','x'],['y'],'y','after'),false,'dropping on itself changes nothing');
+ data.items.n={id:'n',displayTitle:'n',folderId:null,origin:{},createdAt:9,modifiedAt:9};assert.deepEqual(sorted(),['n','y','z','x']);
+});

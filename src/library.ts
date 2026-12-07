@@ -11,6 +11,38 @@ export function folderCounts(data:LibraryData):Map<string,number>{
     while(id&&parents.has(id)&&!visited.has(id)){visited.add(id);counts.set(id,(counts.get(id)??0)+1);id=parents.get(id)??null;}
   }return counts;
 }
+/** The folder itself and every folder under it; the folder count already includes these, so the list must too. */
+export function folderSubtree(data:LibraryData,id:string):Set<string>{
+  const tree=new Set([id]);let grew=true;
+  while(grew){grew=false;for(const f of data.folders)if(f.parentId&&tree.has(f.parentId)&&!tree.has(f.id)){tree.add(f.id);grew=true;}}
+  return tree;
+}
+/** Moves a folder under another folder (or to the top with null). Refuses moves that would put a folder inside itself. */
+/** Puts a folder right before or after another folder, at that folder's level. Refuses moves into the folder's own subtree. */
+export function placeFolder(data:LibraryData,id:string,targetId:string,side:'before'|'after'):boolean{
+  const folder=data.folders.find(f=>f.id===id),target=data.folders.find(f=>f.id===targetId);
+  if(!folder||!target||id===targetId||folderSubtree(data,id).has(targetId))return false;
+  folder.parentId=target.parentId;data.folders.splice(data.folders.indexOf(folder),1);
+  data.folders.splice(data.folders.indexOf(target)+(side==='after'?1:0),0,folder);return true;
+}
+/** Hand-made order: items never placed by hand stay on top, newest first, so fresh collections remain easy to find. */
+export function compareManualOrder(a:StoredItem,b:StoredItem){
+  const x=typeof a.order==='number'?a.order:null,y=typeof b.order==='number'?b.order:null;
+  if(x===null||y===null)return x===null&&y===null?b.createdAt-a.createdAt:x===null?-1:1;
+  return x-y;
+}
+/** Moves the dragged items next to the target within the list the user is looking at, then numbers that list in its new order. */
+export function reorderItems(data:LibraryData,shownIds:string[],movedIds:string[],targetId:string,side:'before'|'after'):boolean{
+  const moved=new Set(movedIds.filter(id=>shownIds.includes(id)));if(!moved.size||moved.has(targetId))return false;
+  const rest=shownIds.filter(id=>!moved.has(id)),at=rest.indexOf(targetId);if(at<0)return false;
+  rest.splice(at+(side==='after'?1:0),0,...shownIds.filter(id=>moved.has(id)));
+  rest.forEach((id,index)=>{const item=data.items[id];if(item)item.order=index;});return true;
+}
+export function moveFolder(data:LibraryData,id:string,parentId:string|null):boolean{
+  const folder=data.folders.find(f=>f.id===id);if(!folder||folder.parentId===parentId)return false;
+  if(parentId!==null&&(!data.folders.some(f=>f.id===parentId)||folderSubtree(data,id).has(parentId)))return false;
+  folder.parentId=parentId;return true;
+}
 export function validateLibrary(value:any):asserts value is LibraryData {
   if(value?.version!==1||!value.items||typeof value.items!=='object'||Array.isArray(value.items)||!Array.isArray(value.folders))throw Error('지원하지 않는 Mini 보관함 형식입니다.');
   const folderIds=new Set(value.folders.map((f:any)=>f.id));

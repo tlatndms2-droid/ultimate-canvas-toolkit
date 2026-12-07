@@ -45,7 +45,7 @@ export default class CanvasPalettePlugin extends Plugin {
   canvasCaptionControl = new CanvasCaptionControl(this, this.canvas);
   canvasToolbar = new CanvasNodeToolbarController(this.canvas, {
     editMetadata: (nodes) => this.editCanvasNodesMetadata(nodes),
-    collectToMini: () => void this.collectCanvasSelection(),
+    collectToMini: (anchor) => void this.collectCanvasSelection(anchor),
     cutToMini: () => void this.cutCanvasSelection(),
     saveToSide: (anchor) => this.saveCanvasSelectionFromToolbar(anchor),
     exportStructure: () => this.exportCanvasSelectionStructure(),
@@ -411,7 +411,8 @@ export default class CanvasPalettePlugin extends Plugin {
     new Notice("Text collected in Mini Palette");
   }
 
-  async collectCanvasSelection(): Promise<void> {
+  // UCT replaces this method; the anchor lets it show the group/individual choice.
+  async collectCanvasSelection(_anchor?: HTMLElement): Promise<void> {
     const items = await this.canvas.collectSelection();
     if (items.length === 0) return;
     const collected = this.store.collectCanvasItems(items);

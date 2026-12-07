@@ -70,10 +70,11 @@ export default class CanvasImageCopy extends Plugin {
       if(mode==='copy') {await this.clipboard(files);success=files.length;}
       else {
         const remote=require('@electron/remote');
-        const result=await remote.dialog.showOpenDialog({title:'이미지를 저장할 폴더 선택',buttonLabel:'이 폴더에 저장',properties:['openDirectory']});
-        if(result.canceled) return;
-        const folder=result.filePaths[0];
-        if(!folder) return;
+        // A folder picker hides files on Windows; a save dialog shows the images already in each folder, and only the chosen folder is used (names stay unchanged, nothing is overwritten); a placeholder name avoids a misleading replace prompt for an existing image.
+        const result=await remote.dialog.showSaveDialog({title:'이미지를 저장할 폴더 선택',buttonLabel:'이 폴더에 저장',defaultPath:'이 폴더에 저장',filters:[{name:'이미지',extensions:['png','jpg','jpeg','gif','webp','avif','bmp','svg']},{name:'모든 파일',extensions:['*']}]});
+        const chosen=result.filePath;
+        if(result.canceled||!chosen) return;
+        const folder=path.dirname(chosen);
         for(const file of files) {try {await copyWithoutOverwrite(file,folder);success++;} catch {failed++;}}
       }
       const suffix=(selection.excluded || failed)?` (제외 ${selection.excluded}개 · 실패 ${failed}개)`:'';

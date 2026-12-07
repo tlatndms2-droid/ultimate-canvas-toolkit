@@ -68,3 +68,7 @@
 .canvas-node.co-vg-hidden{visibility:hidden!important;pointer-events:none!important}
 
 .co-search-space{font-size:11px;color:var(--text-accent);margin-bottom:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.co-presentation-modes { display:flex; gap:4px; margin:6px 0; }
+.co-presentation-mode { flex:1; padding:3px 8px; font-size:var(--font-ui-smaller); }
+.co-presentation-mode.is-active { background:var(--interactive-accent); color:var(--text-on-accent); }

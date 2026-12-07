@@ -33,6 +33,9 @@ class Remote extends Modal {
  render(){this.plugin.renderOutliner(this.contentEl,this)}
  onClose(){this.cleanupDrag?.();this.modalEl.removeEventListener('pointerdown',this.startDrag);this.cleanupResize?.();window.removeEventListener('resize',this.position);document.removeEventListener('pointerdown',this.outside,true);this.plugin.remotes.delete(this);if(this.plugin.collectionEdit?.owner===this)this.plugin.finishCollectionEdit();}
 }
+// Obsidian creates a new Canvas as an empty file, then saves it as "{}", and opens both as an empty board;
+// read them the same way so a fresh Canvas does not show "구성 저장을 완료하지 못했습니다".
+const canvasText=(text:string):CanvasDocument=>{const doc=text.trim()?JSON.parse(text):{};doc.nodes??=[];doc.edges??=[];return doc;};
 export default class CanvasOutliner extends Plugin {
  private filters=new WeakMap<object,OutlinerFilter>();
  private remoteFilterOwner={};
@@ -66,7 +69,7 @@ export default class CanvasOutliner extends Plugin {
  async onload(){this.registerDomEvent(document,'pointerdown',e=>{document.querySelectorAll<HTMLDetailsElement>('.co-filter-picker[open]').forEach(d=>{if(!d.contains(e.target as Node))d.open=false;});},true);this.registerDomEvent(document,'pointermove',e=>{this.pointer={x:e.clientX,y:e.clientY};});try{this.settingsFile=new SettingsFile(join((this.app.vault.adapter as any).getBasePath(),this.manifest.dir!));const recovered=await this.settingsFile.load();const loaded=recovered.data;if(recovered.recovered)new Notice('Canvas Outliner 설정을 정상 백업에서 복구했습니다. 기존 파일은 별도로 보존했습니다.');if(loaded){if(loaded.version!==1)throw Error('지원하지 않는 설정 형식');this.store={...emptyStore(),...loaded,settings:{...defaultSettings,...loaded.settings}};for(const s of Object.values(this.store.canvases)){if(s.snapshot){if(hasHiddenContent(s.snapshot))this.snapshotCompacted=true;s.snapshot=ownSnapshot(outlinerSnapshot(s.snapshot));}purgeMissing(s);s.visionGroups??=[];}}}catch(e){this.corrupt=true;new Notice('Canvas Outliner 설정을 읽지 못했습니다. 기존 설정을 덮어쓰지 않습니다.');console.error(e)}
  if(!this.store.settings.customOnly){for(const state of Object.values(this.store.canvases)){state.collections.sort((a,b)=>a.name.localeCompare(b.name));if(state.snapshot){const groups=hierarchy(state.snapshot,state).parents;for(const parent of ['root',...state.snapshot.nodes.filter(n=>n.type==='group').map(n=>n.id),...state.collections.map(c=>c.id)]){const c=state.collections.find(c=>c.id===parent);const nodes=state.snapshot.nodes.filter(n=>c?c.refs.some(r=>r.id===n.id):(groups.get(n.id)??'root')===parent);state.custom[parent]=sorted(nodes,state,this.store.settings,parent).map(n=>n.id);}}}this.store.settings.customOnly=true;}this.store.settings.sort='custom';this.store.settings.descending=false;
  this.adapter=new CanvasAdapter(this.app);this.openCanvasPaths=this.canvasPaths();this.presentation=new Presentation(this);this.vision=new VisionGroups(this);this.registerView(VIEW,l=>new OutlinerView(l,this));this.addSettingTab(new OutlinerSettings(this));
- this.identity=new CanvasIdentity({store:()=>this.store,revision:path=>{const f=this.app.vault.getAbstractFileByPath(path);return f instanceof TFile&&Number.isFinite(f.stat.mtime)&&Number.isFinite(f.stat.size)?`${f.stat.ctime}:${f.stat.mtime}:${f.stat.size}`:null;},read:async path=>{const f=this.app.vault.getAbstractFileByPath(path);if(!(f instanceof TFile))throw Error('Canvas missing: '+path);return JSON.parse(await this.app.vault.read(f));},write:(path,previous,id)=>this.writeIdentity(path,previous,id),save:()=>this.save()});
+ this.identity=new CanvasIdentity({store:()=>this.store,revision:path=>{const f=this.app.vault.getAbstractFileByPath(path);return f instanceof TFile&&Number.isFinite(f.stat.mtime)&&Number.isFinite(f.stat.size)?`${f.stat.ctime}:${f.stat.mtime}:${f.stat.size}`:null;},read:async path=>{const f=this.app.vault.getAbstractFileByPath(path);if(!(f instanceof TFile))throw Error('Canvas missing: '+path);return canvasText(await this.app.vault.read(f));},write:(path,previous,id)=>this.writeIdentity(path,previous,id),save:()=>this.save()});
  this.addRibbonIcon('list-tree','Canvas Outliner',()=>this.openSidebar());
  this.addCommand({id:'open-outliner',name:'Sidebar Outliner 열기',callback:()=>this.openSidebar()});this.addCommand({id:'open-remote',name:'Remote Outliner 열기/닫기',callback:()=>this.toggleRemote()});
  this.addCommand({id:'register-selection',name:'Turn into an Outliner Item',checkCallback:checking=>{if(!this.adapter.canvas)return false;if(!checking)this.registerSelected();return true}});
@@ -129,7 +132,7 @@ export default class CanvasOutliner extends Plugin {
   for(const path of paths){if(this.identityStopped)return;const candidate=this.app.vault.getAbstractFileByPath(path);if(!(candidate instanceof TFile)||candidate.extension!=='canvas')continue;try{
    // Unopened, unrelated canvases have no configuration to recover. Import only
    // known files, pending transfers, or marked copies; activate new files on open.
-   if(!this.store.canvases[path]&&!this.store.identityTransfers?.[path]&&!markerId(JSON.parse(await this.app.vault.read(candidate))))continue;
+   if(!this.store.canvases[path]&&!this.store.identityTransfers?.[path]&&!markerId(canvasText(await this.app.vault.read(candidate))))continue;
    await this.identity.ensure(path);this.identityErrors.delete(path);
   }catch(error){this.identityFailure(path,error);}}
   this.identityReady=true;
@@ -138,9 +141,9 @@ export default class CanvasOutliner extends Plugin {
   const file=this.app.vault.getAbstractFileByPath(path);if(!(file instanceof TFile))throw Error('Canvas missing: '+path);
   const views=this.app.workspace.getLeavesOfType('canvas').map(l=>l.view as any).filter(v=>v.file?.path===path&&v.canvas&&typeof v.data==='string');
   for(const view of views){await view.save();for(let i=0;view.saving&&i<100;i++)await new Promise(r=>window.setTimeout(r,20));if(view.saving)throw Error('Canvas save still pending');}
-  await this.app.vault.process(file,raw=>{const doc=JSON.parse(raw) as CanvasDocument;const current=markerId(doc);if(current!==previous&&current!==id)throw Error('Canvas identity changed during copy');if(current===id)return raw;doc.canvasOutliner={version:1,id};return JSON.stringify(doc,null,2);});
+  await this.app.vault.process(file,raw=>{const doc=canvasText(raw);const current=markerId(doc);if(current!==previous&&current!==id)throw Error('Canvas identity changed during copy');if(current===id)return raw;doc.canvasOutliner={version:1,id};return JSON.stringify(doc,null,2);});
   for(const view of views)if(view.file===file&&view.canvas?.data)view.canvas.data.canvasOutliner={version:1,id};
-  const written=JSON.parse(await this.app.vault.read(file)) as CanvasDocument;if(markerId(written)!==id)throw Error('Canvas identity write verification failed');return written;
+  const written=canvasText(await this.app.vault.read(file));if(markerId(written)!==id)throw Error('Canvas identity write verification failed');return written;
  }
  snapshotCompacted=false;
  async refresh(force=true){if(this.busy||!this.identityReady||this.identityStopped||this.presentation?.animating)return;this.busy=true;try{const file=this.adapter.file,path=file?.path,canvas=this.adapter.canvas;if(!canvas||!this.hasDocument()||!file||!path||this.copyPending.has(normalizePath(path))||this.identity.pending.has(path)||this.identityErrors.has(path))return;if(path!==this.knownPath){if(this.knownPath)void this.reconcileClosed(this.knownPath);await this.inherit(file);if(this.identityErrors.has(path))return;

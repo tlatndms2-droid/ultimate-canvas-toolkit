@@ -8,7 +8,7 @@ interface CanvasMenuRuntime {
 
 interface CanvasNodeToolbarActions {
   editMetadata: (nodes: CanvasRuntimeNodeLike[]) => void;
-  collectToMini: () => void;
+  collectToMini: (anchor: HTMLElement) => void;
   cutToMini: () => void;
   saveToSide: (anchor: HTMLElement) => void;
   exportStructure: (anchor: HTMLElement) => void;
@@ -97,7 +97,7 @@ export class CanvasNodeToolbarController {
     this.clear(menuEl);
     menuEl.dataset.cpToolbarSelectionKey = selectionKey;
     menuEl.createSpan({ cls: "cp-canvas-toolbar-separator", attr: { "aria-hidden": "true" } });
-    this.button(menuEl, "inbox", "Collect to Mini Palette", () => this.actions.collectToMini());
+    this.button(menuEl, "inbox", "Collect to Mini Palette", (button) => this.actions.collectToMini(button));
     this.button(menuEl, "scissors", "잘라내어 Mini Palette에 수집", () => this.actions.cutToMini(), "cp-canvas-toolbar-action--cut");
     if (singleNodeId && supportsFaces && !facesEnabled) this.button(menuEl, "refresh-cw", "Enable Front / Back", () => this.actions.enableFaces(context.file.path, singleNodeId));
     if (singleNodeId && supportsFaces && facesEnabled) this.button(menuEl, "circle-off", "Remove Front / Back", () => this.actions.disableFaces(context.file.path, singleNodeId));

@@ -8,6 +8,7 @@ import {MetadataEditor} from './metadata-editor';
 import {repairPortalPresentation} from './item-kind';
 import {UctMini} from './mini';
 import {collectSelection} from './snapshot';
+import {collectNeedsChoice,showCollectChoice,type CollectMode} from './collect-choice';
 import {MiniPlacement} from './placement';
 import {CompositionMode} from './composition';
 import {MediaPreview} from './media';
@@ -32,7 +33,9 @@ export default class UctPlugin extends Plugin {
   get rootDir():string{return this.manifest.dir??normalizePath(this.app.vault.configDir+'/plugins/'+this.manifest.id);}
   async readJSON(relative:string,fallback:any=null):Promise<any>{try{return JSON.parse(await fs.readFile(join(this.basePath,relative),'utf8'));}catch(e:any){if(e.code==='ENOENT')return fallback;throw e;}}
   writeJSON(relative:string,data:any):Promise<void>{const raw=JSON.stringify(data,null,2),library=relative===this.rootDir+'/library.json',palette=relative===this.rootDir+'/modules/palette/data.json';const write=queueJsonWrite(this.queues,relative,join(this.basePath,relative),raw,library||palette);return library?write.then(()=>{this.savedLibraryJSON=raw;}):write;}
-  async saveLibrary(){this.bindLibrary();const before=this.savedLibraryJSON;await this.writeJSON(this.rootDir+'/library.json',this.library);if(before!==this.savedLibraryJSON&&!this.stopped)this.mini?.refresh();}
+  /** Bumped on every save so Mini can tell it is stale without turning the whole 50MB+ library into text. */
+  libraryRevision=0;
+  async saveLibrary(){this.libraryRevision++;this.bindLibrary();const before=this.savedLibraryJSON;await this.writeJSON(this.rootDir+'/library.json',this.library);if(before!==this.savedLibraryJSON&&!this.stopped)this.mini?.refresh();}
   async flushPalette(){const palette=this.palette;if(palette.store.saveTimer!==null)window.clearTimeout(palette.store.saveTimer);palette.store.saveTimer=null;const data=paletteSettings(palette.store.data);await palette.saveData(data);await this.saveLibrary();}
   bindLibrary(){if(this.palette){this.palette.store.data.items=this.library.items;this.palette.store.data.pendingItemIds=Object.values(this.library.items).filter(i=>i.folderId===null).map(i=>i.id);}}
   session(view?:any):any{return this.canvasRuntime.session(view);}
@@ -75,7 +78,7 @@ export default class UctPlugin extends Plugin {
     await this.loadFeature('image-copy',ImageCopy,'canvas-image-copy');
     await this.loadFeature('palette',Palette,'canvas-palette',(module:any)=>{
       module.miniPalette=this.mini;
-      module.collectCanvasSelection=()=>this.collect(false);module.cutCanvasSelection=()=>this.collect(true);
+      module.collectCanvasSelection=(anchor?:HTMLElement)=>this.collectFromButton(anchor);module.cutCanvasSelection=()=>this.collect(true);
       module.scheduleCanvasSync=()=>{};module.refreshMarkdownSource=async()=>{};module.reconcileLoadedMarkdownSources=()=>{};module.handleDeletedCanvas=()=>{};
       module.syncPaletteItemToCanvas=async()=>{};
       module.handleVaultRename=async(file:any,oldPath:string)=>{renameSource(this.library,oldPath,file.path);const records=module.store.data.canvasNodeMetadata;for(const key of Object.keys(records)){if(key===oldPath||key.startsWith(oldPath+'#uct-portal:')||key.startsWith(oldPath+'/')){records[file.path+key.slice(oldPath.length)]=records[key];delete records[key];}}module.store.changed();await this.saveLibrary();};
@@ -161,7 +164,9 @@ export default class UctPlugin extends Plugin {
   }
   private lastSpaceView:any;
   spaceChanged(){if(this.stopped)return;const view=this.canvasView(),key=this.spaceKey(undefined,view);if(key!==this.lastSpace||view!==this.lastSpaceView){this.lastSpace=key;this.lastSpaceView=view;this.placement?.cancel();this.canvasRuntime.changed(view,'space');}}
-  async collect(cut:boolean){try{await collectSelection(this,cut);if(!this.library.ui.open)this.mini.open();}catch(error){console.error('UCT collect',error);new Notice(error instanceof Error?error.message:String(error));}}
+  async collect(cut:boolean,mode?:CollectMode){try{await collectSelection(this,cut,mode);if(!this.library.ui.open)this.mini.open();}catch(error){console.error('UCT collect',error);new Notice(error instanceof Error?error.message:String(error));}}
+  /** Only the toolbar button passes an anchor; the command keeps its one-step behaviour. */
+  collectFromButton(anchor?:HTMLElement){const nodes=[...(this.canvasView()?.canvas?.selection??[])].map((n:any)=>n.getData());if(!anchor||!collectNeedsChoice(nodes))return void this.collect(false);showCollectChoice(anchor,mode=>void this.collect(false,mode));}
   canMetadata(){const view=this.canvasView(),node=view?.canvas?.selection?.size===1?[...view.canvas.selection][0] as any:null;return !!node&&!view.canvas.readonly&&!node.isEditing&&node.getData().canvasPortalRef?.role!=='exit'&&!document.activeElement?.closest('input,textarea,[contenteditable=true],.modal');}
   editLabel(){if(!this.canMetadata())return;const view=this.canvasView(),nodes=[...view.canvas.selection];this.metadataEditor.label(view,nodes[0]);}
   editCaption(id?:string,targetView?:any){const view=targetView??this.canvasView(),space=this.spaceKey(view?.file?.path,view),node=id?view?.canvas?.nodes.get(id):[...(view?.canvas?.selection??[])][0] as any;if(!node||view.canvas.readonly)return;const old=this.metadata(view.file.path,node.id,view)??{label:'',caption:'',tags:[]};const existing=node.nodeEl.querySelector('.uct-caption-input');if(existing){existing.focus();return;}const input=node.nodeEl.createEl('input',{cls:'uct-caption-input',value:old.caption??'',attr:{'aria-label':'캡션 입력',placeholder:'카드 아래 캡션'}});let done=false;const finish=(save:boolean)=>{if(done)return;done=true;if(save){this.palette.store.setMetadataRecord(space,node.id,{...old,tags:[],caption:input.value.trim()},Date.now());this.palette.store.changed();this.canvasRuntime.changed(view,'metadata',[node.id]);}input.remove();view.canvas.wrapperEl.focus();};input.addEventListener('keydown',(e:KeyboardEvent)=>{e.stopPropagation();if(e.isComposing)return;if(e.key==='Enter'){e.preventDefault();finish(true);}if(e.key==='Escape'){e.preventDefault();finish(false);}});input.addEventListener('pointerdown',(e:Event)=>e.stopPropagation());input.addEventListener('blur',()=>finish(true));input.focus();}
