@@ -48,6 +48,9 @@ export class MiniPlacement {
   start(ids:string[]){if(this.busy){new Notice('이전 배치를 저장하고 있습니다.');return;}if(!this.ready){new Notice('배치 복구 기록을 확인 중입니다.');return;}const pending=new Set(this.journal.listRecords?.().filter(r=>!this.preparation?.owns(r.id)).flatMap(r=>Object.keys(r.itemSnapshots))??this.journal.pendingItemIds());if(ids.some(id=>pending.has(id))){void this.retryPending(ids);return;}this.cancel();this.ids=[...ids];this.images=preparePlacementImages(this.root.app,ids.map(id=>this.root.library.items[id]),()=>{if(!this.busy&&this.ids.length&&this.images?.ready)this.fitImages();});}
   trackPointer(event:PointerEvent,finish=false){const target=document.elementFromPoint(event.clientX,event.clientY);const input={target,clientX:event.clientX,clientY:event.clientY,shiftKey:event.shiftKey,preventDefault:()=>event.preventDefault(),stopImmediatePropagation:()=>event.stopImmediatePropagation(),dataTransfer:null} as unknown as DragEvent;if(finish){const generation=this.generation;return this.drop(input).finally(()=>{if(!this.busy&&this.generation===generation)this.cancel();});}this.over(input);}
   cancelPreparation(){if(this.waitingImages)this.cancel();}
+  // A drop inside Mini re-renders the list and removes the dragged card, so the document never sees
+  // `dragend`. Without this the "placing" flag stays on and every Mini refresh is deferred until Esc.
+  endDragInsideMini(){if(!this.busy&&!this.waitingImages)this.cancel();}
   cancel(){this.generation++;this.preparation?.cancel();this.images?.dispose();this.images=undefined;this.fitted.clear();this.preparedItems.clear();this.overlay?.remove();this.overlay=null;this.ids=[];this.parts=[];this.context=null;this.point=null;this.collisionNodes=[];this.contextKey="";if(!this.busy)this.root.mini.flushDeferredRefresh?.();}
   private fitImages(){
     let changed=false;
