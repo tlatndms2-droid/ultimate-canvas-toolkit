@@ -17,7 +17,10 @@ export class MediaPreview {
  }
  private doubleClick(e:MouseEvent){
   const target=e.target as HTMLElement;if(target.closest('.uct-media-preview,.uct-mini,.uct-large-preview,.setting-item,.menu'))return;if(target.closest(EXTERNAL_CARD))return;
-  const media=(target.closest('img,video,audio')??target.closest('.canvas-node,.audio-embed')?.querySelector('img,video,audio')) as HTMLMediaElement|HTMLImageElement|null;if(!media)return;
+  // Search the whole card only when the press was not on its text. A text card with a picture used to
+  // open the picture on any double-click, so its text could not be edited or word-selected.
+  const direct=target.closest('img,video,audio');const onText=!direct&&target.closest('.markdown-preview-view,.markdown-rendered,.markdown-source-view');
+  const media=(direct??(onText?null:target.closest('.canvas-node,.audio-embed')?.querySelector('img,video,audio'))) as HTMLMediaElement|HTMLImageElement|null;if(!media)return;
   const canvas=media.closest('.canvas-node');const markdown=media.closest('.markdown-preview-view,.markdown-source-view');if(!canvas&&!markdown)return;
   const src=(media as HTMLMediaElement).currentSrc||media.getAttribute('src');if(!src)return;
   const embed=media.closest('[src],[data-src]');let file:TFile|null=null;
