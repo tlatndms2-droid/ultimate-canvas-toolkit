@@ -318,7 +318,8 @@ export default class CanvasMindmap extends Plugin {
    if(n.isEditing){n.child?.showPreview?.(true);n.setIsEditing(false);c.wrapperEl.focus();this.navigation.cancel();this.editorCamera.exit(c,n);}
    else {this.navigation.cancel();n.attach();n.render();n.startEditing();}return;
   }
-  if(e.ctrlKey&&e.shiftKey&&!e.altKey&&!e.metaKey&&e.key.startsWith('Arrow')){this.stop(e);this.reset();this.sizes.resize(c,n,e.key);return;}
+  // While typing in a card Ctrl+Shift+Arrow must select words, so resize only when nothing is being edited.
+  if(!editing&&e.ctrlKey&&e.shiftKey&&!e.altKey&&!e.metaKey&&e.key.startsWith('Arrow')){this.stop(e);this.reset();this.sizes.resize(c,n,e.key);return;}
   if(n.isEditing||target?.closest?.('input,textarea,[contenteditable="true"],.modal-container'))return;
   if(this.menu){this.stop(e);if(e.key==='ArrowUp'||e.key==='ArrowDown'){const m=this.menu;m.index=(m.index+(e.key==='ArrowDown'?1:-1)+m.values.length)%m.values.length;this.paintMenu();}return;}
   if(e.altKey&&!e.ctrlKey&&!e.shiftKey&&e.key.startsWith('Arrow')){this.stop(e);this.reset();if(!e.repeat)this.navigation.navigate(c,n,e.key.slice(5).toLowerCase() as Direction);return;}
