@@ -17,18 +17,7 @@ export class TextScrapHighlights {
         if (update.docChanged || update.transactions.some((transaction) => transaction.effects.some((effect) => effect.is(refreshHighlights)))) this.decorations = buildDecorations(update.view, plugin);
       }
     }, {
-      decorations: (value) => value.decorations,
-      eventHandlers: {
-        click(event): boolean {
-          const target = event.target;
-          if (!(target instanceof HTMLElement)) return false;
-          const marker = target.closest<HTMLElement>("[data-canvas-palette-item]");
-          const itemId = marker?.dataset.canvasPaletteItem;
-          if (!itemId) return false;
-          plugin.selectItem(itemId); void plugin.openSidePalette();
-          return true;
-        }
-      }
+      decorations: (value) => value.decorations
     }).extension;
   }
 
@@ -55,7 +44,7 @@ function buildDecorations(view: EditorView, plugin: CanvasPalettePlugin): Decora
     const from = positionToOffset(view, item.origin.textRange.from.line, item.origin.textRange.from.ch, item.content, text);
     if (from < 0) continue;
     const to = Math.min(view.state.doc.length, from + item.content.length);
-    builder.push({ from, to, decoration: Decoration.mark({ class: "cp-text-scrap-highlight", attributes: { "data-canvas-palette-item": item.id, title: "Open linked Canvas Palette card" } }) });
+    builder.push({ from, to, decoration: Decoration.mark({ class: "cp-text-scrap-highlight", attributes: { "data-canvas-palette-item": item.id } }) });
   }
   builder.sort((a, b) => a.from - b.from || a.to - b.to);
   return Decoration.set(builder.map((entry) => entry.decoration.range(entry.from, entry.to)), true);

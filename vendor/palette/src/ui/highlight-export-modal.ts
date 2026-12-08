@@ -13,7 +13,6 @@ export class HighlightExportModal extends Modal {
     this.contentEl.createEl("p", { cls: "cp-highlight-export-modal__hint", text: "내보낼 위치를 하나 선택하세요" });
     const choices: Array<{ destination: HighlightExportDestination; label: string; description: string; icon: string }> = [
       { destination: "canvas", label: "Canvas", description: "현재 Canvas에 배치", icon: "sticky-note" },
-      { destination: "side", label: "Side Palette", description: "Workspace에 저장", icon: "panel-right" },
       { destination: "mini", label: "Mini Collect", description: "Mini에서 검토", icon: "panels-top-left" }
     ];
     const grid = this.contentEl.createDiv({ cls: "cp-highlight-export-modal__choices" });

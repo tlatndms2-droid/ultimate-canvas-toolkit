@@ -1,8 +1,6 @@
 import { App, Notice, TFile, requestUrl } from "obsidian";
 import { createId } from "../core/ids";
-import { findMarkdownNodeReplacement } from "../core/canvas-node-replacement";
-import { SerialTaskQueue } from "../core/serial-task-queue";
-import type { CanvasEdgeSnapshot, CanvasNodeSnapshot, GroupDecompositionInput, PaletteItem, PaletteItemType, PaletteMetadata } from "../core/types";
+import type { CanvasEdgeSnapshot, CanvasNodeSnapshot, PaletteItem, PaletteItemType, PaletteMetadata } from "../core/types";
 import { IMAGE_EXTENSIONS, VIDEO_EXTENSIONS } from "../core/media";
 import { restoreGroup, serializeGroup } from "./group-serializer";
 import { bundleContentCollides } from "./placement-collision";
@@ -57,8 +55,6 @@ interface RestoredMaterial {
 }
 
 export class CanvasAdapter {
-  private readonly restoreQueue = new SerialTaskQueue();
-  private readonly previousNodesByCanvas = new Map<string, Map<string, CanvasNodeSnapshot>>();
 
   constructor(private readonly app: App, private readonly onRestored: (itemId: string, canvasPath: string, nodeIds: string[]) => void, private readonly getMetadata: (canvasPath: string, nodeId: string) => PaletteMetadata | undefined, private readonly restoreNodeMetadata: (canvasPath: string, records: Array<{ nodeId: string; metadata: PaletteMetadata }>) => void, private readonly linkedNodes: (item: PaletteItem, canvasPath: string) => string[] = () => [], private readonly onReplaced: (itemId: string, canvasPath: string, removedNodeIds: string[], newNodeIds: string[], existingNodeIds: Set<string>) => void = () => {}) {}
 
@@ -96,22 +92,6 @@ export class CanvasAdapter {
       const view = leaf.view as unknown as CanvasViewLike;
       return view.file && view.canvas ? { file: view.file, view, runtime: view.canvas } : null;
     }).filter((value): value is CanvasContext => Boolean(value));
-  }
-
-  nodeContext(value: unknown): { canvasPath: string; nodeId: string } | null {
-    const nodeId = this.runtimeNodeId(value);
-    if (!nodeId) return null;
-    const context = this.openContexts().find((candidate) => candidate.runtime.nodes?.get(nodeId) === value) ?? this.activeContext();
-    return context ? { canvasPath: context.file.path, nodeId } : null;
-  }
-
-  openNodeIds(canvasPath: string): Set<string> {
-    const ids = new Set<string>();
-    for (const context of this.openContexts()) {
-      if (context.file.path !== canvasPath || !(context.runtime.nodes instanceof Map)) continue;
-      for (const nodeId of context.runtime.nodes.keys()) ids.add(nodeId);
-    }
-    return ids;
   }
 
   supportsFrontBack(node: CanvasRuntimeNodeLike): boolean {
@@ -202,15 +182,6 @@ export class CanvasAdapter {
     return { item, canvasPath: context.file.path, remainingNodeIds: new Set(next.nodes.map((node) => node.id)) };
   }
 
-  async collectNode(node: unknown): Promise<PaletteItem[]> {
-    const context = this.activeContext();
-    if (!context) { new Notice("Open a Canvas before collecting Canvas items."); return []; }
-    const document = await this.read(context.file);
-    const id = this.runtimeNodeId(node);
-    if (!id) { new Notice("Unable to identify the selected Canvas item."); return []; }
-    return this.collectIds(document, context.file.path, [id]);
-  }
-
   private async collectIds(document: CanvasDocument, canvasPath: string, selectedIds: string[]): Promise<PaletteItem[]> {
     if (selectedIds.length === 0) { new Notice("Select one or more Canvas items first."); return []; }
     const selectedNodes = document.nodes.filter((node) => selectedIds.includes(node.id));
@@ -232,37 +203,12 @@ export class CanvasAdapter {
     return items;
   }
 
-  async syncItemToCanvases(item: PaletteItem, locations: Array<{ canvasPath: string; nodeId: string }>): Promise<void> {
-    if (item.type !== "card") return;
-    const byCanvas = new Map<string, string[]>();
-    for (const location of locations) byCanvas.set(location.canvasPath, [...(byCanvas.get(location.canvasPath) ?? []), location.nodeId]);
-    for (const [canvasPath, nodeIds] of byCanvas) await this.syncCardToCanvas(item, canvasPath, nodeIds);
-  }
-
   async renameLinkedFileNodes(locations: Array<{ canvasPath: string; nodeId: string }>, filePath: string): Promise<void> {
     await this.mutateLinkedNodes(locations, (node) => {
       if (node.type !== "file" || node.file === filePath) return false;
       node.file = filePath;
       return true;
     });
-  }
-
-  async renameLinkedGroupNodes(locations: Array<{ canvasPath: string; nodeId: string }>, title: string): Promise<void> {
-    await this.mutateLinkedNodes(locations, (node) => {
-      if (node.type !== "group" || node.label === title) return false;
-      node.label = title;
-      return true;
-    });
-  }
-
-  async convertLinkedCardsToMarkdown(locations: Array<{ canvasPath: string; nodeId: string }>, filePath: string): Promise<void> {
-    await this.mutateLinkedNodes(locations, (node) => {
-      if (node.type !== "text") return false;
-      node.type = "file";
-      node.file = filePath;
-      delete node.text;
-      return true;
-    }, true);
   }
 
   private async mutateLinkedNodes(locations: Array<{ canvasPath: string; nodeId: string }>, mutate: (node: CanvasNodeSnapshot) => boolean, replaceOpenRuntimeNodes = false): Promise<void> {
@@ -307,99 +253,6 @@ export class CanvasAdapter {
     }
   }
 
-  private async syncCardToCanvas(item: PaletteItem, canvasPath: string, nodeIds: string[]): Promise<void> {
-    const open = this.openContexts().find((context) => context.file.path === canvasPath);
-    if (open?.runtime.getData && open.runtime.setData) {
-      const current = open.runtime.getData();
-      if (!current || typeof current !== "object") return;
-      const document = this.parse(JSON.stringify(current));
-      const nodes = document.nodes.filter((candidate) => nodeIds.includes(candidate.id) && candidate.type === "text");
-      const changed = nodes.some((node) => node.text !== this.syncedCardText(item, node.text ?? ""));
-      if (!changed) return;
-      for (const node of nodes) node.text = this.syncedCardText(item, node.text ?? "");
-      await open.runtime.setData(document);
-      open.runtime.requestSave?.();
-      return;
-    }
-    const file = this.app.vault.getAbstractFileByPath(canvasPath);
-    if (!(file instanceof TFile)) return;
-    const document = await this.read(file);
-    const nodes = document.nodes.filter((candidate) => nodeIds.includes(candidate.id) && candidate.type === "text");
-    const changed = nodes.some((node) => node.text !== this.syncedCardText(item, node.text ?? ""));
-    if (!changed) return;
-    for (const node of nodes) node.text = this.syncedCardText(item, node.text ?? "");
-    await this.app.vault.modify(file, JSON.stringify(document, null, 2));
-  }
-
-  async syncItemsFromCanvas(file: TFile, items: PaletteItem[]): Promise<{ changedItems: number; changedItemIds: string[]; nodeIds: Set<string> }> {
-    const document = await this.read(file);
-    const previousNodes = this.previousNodesByCanvas.get(file.path) ?? new Map<string, CanvasNodeSnapshot>();
-    const currentNodes = new Map(document.nodes.map((node) => [node.id, node]));
-    const existingNodeIds = new Set(currentNodes.keys());
-    let changed = 0;
-    const changedItemIds: string[] = [];
-    for (const item of items) {
-      const linkedNodeIds = [
-        ...(item.origin.canvasPath === file.path && item.origin.canvasNodeId ? [item.origin.canvasNodeId] : []),
-        ...item.canvasPlacements.filter((placement) => placement.canvasPath === file.path).flatMap((placement) => placement.nodeIds)
-      ];
-      if (linkedNodeIds.length === 0) continue;
-      if (item.type === "card") {
-        const replacement = findMarkdownNodeReplacement(previousNodes, currentNodes, linkedNodeIds);
-        const removedLinkedNode = replacement?.removedNode;
-        const replacementNode = replacement?.replacementNode;
-        const convertedNode = document.nodes.find((candidate) => linkedNodeIds.includes(candidate.id) && candidate.type === "file" && candidate.file?.toLocaleLowerCase().endsWith(".md"))
-          ?? replacementNode;
-        if (convertedNode?.file) {
-          if (removedLinkedNode && convertedNode.id !== removedLinkedNode.id) this.onReplaced(item.id, file.path, [removedLinkedNode.id], [convertedNode.id], existingNodeIds);
-          const source = this.app.vault.getAbstractFileByPath(convertedNode.file);
-          item.type = "markdown";
-          item.origin.filePath = convertedNode.file;
-          delete item.origin.textRange;
-          if (source instanceof TFile) {
-            if (!item.customDisplayTitle) item.displayTitle = source.basename;
-            item.content = await this.app.vault.cachedRead(source);
-          }
-          item.modifiedAt = Date.now();
-          changed++;
-          changedItemIds.push(item.id);
-          continue;
-        }
-      }
-      const linkedNodes = document.nodes.filter((candidate) => linkedNodeIds.includes(candidate.id) && candidate.type === (item.type === "card" ? "text" : "group"));
-      const node = item.type === "card"
-        ? linkedNodes.find((candidate) => (candidate.text ?? "") !== (item.content ?? "")) ?? linkedNodes[0]
-        : linkedNodes[0];
-      if (!node) continue;
-      if (item.type === "card" && node.type === "text") {
-        const rawContent = node.text ?? "";
-        const heading = this.readHeading(rawContent);
-        const normalizeHeading = Boolean(heading && this.plainTitle(item.displayTitle) === this.plainTitle(heading.title));
-        const content = normalizeHeading && heading ? heading.body : rawContent;
-        const displayTitle = item.customDisplayTitle ? item.displayTitle
-          : normalizeHeading && heading ? this.plainTitle(heading.title) : rawContent.split(/\r?\n/, 1)[0].slice(0, 80) || "Canvas card";
-        if (item.content !== content || item.displayTitle !== displayTitle) {
-          item.content = content;
-          item.displayTitle = displayTitle;
-          item.modifiedAt = Date.now();
-          changed++;
-          changedItemIds.push(item.id);
-        }
-      } else if (item.type === "group" && node.type === "group") {
-        const nodes = this.expandGroupNodes(document.nodes, [node.id]);
-        const group = serializeGroup(nodes, document.edges);
-        if (JSON.stringify(item.group) !== JSON.stringify(group)) {
-          item.group = group;
-          item.modifiedAt = Date.now();
-          changed++;
-          changedItemIds.push(item.id);
-        }
-      }
-    }
-    this.previousNodesByCanvas.set(file.path, currentNodes);
-    return { changedItems: changed, changedItemIds, nodeIds: existingNodeIds };
-  }
-
   async revealNode(canvasPath: string, nodeId: string): Promise<boolean> {
     const file = this.app.vault.getAbstractFileByPath(canvasPath);
     if (!(file instanceof TFile)) return false;
@@ -419,38 +272,6 @@ export class CanvasAdapter {
     context.runtime.selectOnly(node);
     context.runtime.zoomToSelection?.();
     return true;
-  }
-
-  async restoreItem(item: PaletteItem, screenX: number, screenY: number): Promise<boolean> {
-    const context = this.activeContext();
-    if (!context) { new Notice("Open a Canvas before dropping an item."); return false; }
-    const point = context.runtime.posFromClient?.({ x: screenX, y: screenY });
-    if (!point) { new Notice("Unable to calculate the Canvas drop position."); return false; }
-    return this.restoreQueue.enqueue(context.file.path, () => this.commitBundle(context, this.createItemBundle([item], context), point, "copy", "allow-overlap"));
-  }
-
-  async restoreItems(items: PaletteItem[], screenX: number, screenY: number): Promise<boolean> {
-    const context = this.activeContext();
-    if (!context || items.length === 0) { if (!context) new Notice("Open a Canvas before placing items."); return false; }
-    const point = context.runtime.posFromClient?.({ x: screenX, y: screenY });
-    if (!point) { new Notice("Unable to calculate the Canvas position."); return false; }
-    return this.restoreQueue.enqueue(context.file.path, () => this.commitBundle(context, this.createItemBundle(items, context), point, "copy", "allow-overlap"));
-  }
-
-  async restoreItemFromDrop(item: PaletteItem, event: DragEvent): Promise<boolean> {
-    const context = this.contextForTarget(event.target);
-    if (!context) return false;
-    const point = context.runtime.posFromEvt?.(event);
-    if (!point) { new Notice("Unable to calculate the Canvas drop position."); return false; }
-    return this.restoreQueue.enqueue(context.file.path, () => this.commitBundle(context, this.createItemBundle([item], context), point, "copy", "allow-overlap"));
-  }
-
-  async restoreItemsFromDrop(items: PaletteItem[], event: DragEvent): Promise<boolean> {
-    const context = this.contextForTarget(event.target);
-    if (!context || items.length === 0) return false;
-    const point = context.runtime.posFromEvt?.(event);
-    if (!point) { new Notice("Unable to calculate the Canvas drop position."); return false; }
-    return this.restoreQueue.enqueue(context.file.path, () => this.commitBundle(context, this.createItemBundle(items, context), point, "copy", "allow-overlap"));
   }
 
   private batchRestorePositions(items: PaletteItem[], point: { x: number; y: number }): Array<{ x: number; y: number }> {
@@ -488,62 +309,6 @@ export class CanvasAdapter {
 
   canvasFiles(): TFile[] {
     return this.app.vault.getFiles().filter((file) => file.extension.toLowerCase() === "canvas").sort((left, right) => left.path.localeCompare(right.path, undefined, { numeric: true }));
-  }
-
-  async collectOutlineSelection(): Promise<CanvasOutlineSelection | null> {
-    const context = this.activeContext();
-    if (!context) { new Notice("Open a Canvas before exporting its structure."); return null; }
-    const document = await this.read(context.file);
-    const nodeIds = this.runtimeSelectionIds(context.view);
-    if (nodeIds.length === 0) { new Notice("Select one or more Canvas items first."); return null; }
-    const selected = new Set(nodeIds);
-    const selectedNodes = document.nodes.filter((node) => selected.has(node.id));
-    const selectedGroups = selectedNodes.filter((node) => node.type === "group");
-    if (selectedNodes.length === 0) return null;
-    const selectedIds = new Set(selectedNodes.map((node) => node.id));
-    return {
-      canvasPath: context.file.path,
-      title: selectedGroups[0]?.label?.trim() || `${context.file.basename} 구조`,
-      items: await this.collectIds(document, context.file.path, [...selectedIds]),
-      nodeIds: [...selectedIds],
-      edges: document.edges.filter((edge) => selectedIds.has(edge.fromNode) && selectedIds.has(edge.toNode)).map((edge) => ({ fromNode: edge.fromNode, toNode: edge.toNode })),
-      positions: Object.fromEntries(selectedNodes.map((node) => [node.id, { x: node.x, y: node.y }]))
-    };
-  }
-
-  async groupDecomposition(item: PaletteItem): Promise<GroupDecompositionInput | null> {
-    if (item.type !== "group" || !item.group?.nodes.length) return null;
-    const snapshot = item.group;
-    const groups = snapshot.nodes.filter((node) => node.type === "group");
-    if (groups.length === 0) return null;
-    const sourcePath = item.origin.canvasPath;
-    const parentForGroup = (group: CanvasNodeSnapshot): string | null => {
-      const explicit = group.parentId && groups.some((candidate) => candidate.id === group.parentId) ? group.parentId : null;
-      if (explicit) return explicit;
-      return groups.filter((candidate) => candidate.id !== group.id && this.isInside(group, candidate))
-        .sort((left, right) => left.width * left.height - right.width * right.height)[0]?.id ?? null;
-    };
-    const folders = groups.map((group) => ({ nodeId: group.id, name: (group.label?.trim() || (group.id === item.origin.canvasNodeId ? item.displayTitle : "Canvas 그룹")).slice(0, 80), parentNodeId: parentForGroup(group) }));
-    const folderForNode = (node: CanvasNodeSnapshot): string | null => {
-      const explicit = node.parentId && groups.some((group) => group.id === node.parentId) ? node.parentId : null;
-      if (explicit) return explicit;
-      return groups.filter((group) => this.isInside(node, group)).sort((left, right) => left.width * left.height - right.width * right.height)[0]?.id ?? null;
-    };
-    const items: PaletteItem[] = [];
-    const itemFolderIds: Record<string, string> = {};
-    for (const node of snapshot.nodes.filter((node) => node.type !== "group")) {
-      const folderId = folderForNode(node); if (!folderId) return null;
-      const material = await this.itemFromNode(node, sourcePath ?? ""); if (!material) return null;
-      const metadata = snapshot.nodeMetadata?.[node.id];
-      if (metadata) Object.assign(material, { tags: [...metadata.tags], label: metadata.label, labelColor: metadata.labelColor, caption: metadata.caption, captionFontSize: metadata.captionFontSize, backContent: metadata.backContent, facesEnabled: material.type !== "link" && metadata.facesEnabled, modifiedAt: metadata.modifiedAt });
-      if (material.type === "markdown") {
-        material.type = "card";
-        material.sourceReferencePath = material.origin.filePath;
-        material.origin = { canvasPath: sourcePath, canvasNodeId: node.id };
-      }
-      items.push(material); itemFolderIds[node.id] = folderId;
-    }
-    return { folders, items, itemFolderIds, edges: snapshot.edges.map((edge) => ({ fromNode: edge.fromNode, toNode: edge.toNode })) };
   }
 
 
@@ -730,11 +495,6 @@ export class CanvasAdapter {
     const body = this.bodyWithoutOwnHeading(item); if (!headingLevel) return body || item.displayTitle;
     const title = this.plainTitle(item.displayTitle); return `${"#".repeat(Math.min(6, headingLevel))} ${title}${body.trim() ? `\n\n${body}` : ""}`;
   }
-  private syncedCardText(item: PaletteItem, existingText: string): string {
-    const existingHeading = this.readHeading(existingText);
-    if (!existingHeading || this.plainTitle(existingHeading.title) !== this.plainTitle(item.displayTitle)) return item.content ?? "";
-    const body = this.bodyWithoutOwnHeading(item); return `${"#".repeat(existingHeading.level)} ${this.plainTitle(item.displayTitle)}${body.trim() ? `\n\n${body}` : ""}`;
-  }
 
   private headingNode(name: string, headingLevel: number, x: number, y: number, nextId: () => string): CanvasNodeSnapshot {
     const size = this.headingSize(headingLevel);
@@ -914,16 +674,6 @@ export class CanvasAdapter {
       const nodeData = node?.data as Record<string, unknown> | undefined;
       return typeof row.id === "string" ? row.id : typeof data?.id === "string" ? data.id : typeof node?.id === "string" ? node.id : typeof nodeData?.id === "string" ? nodeData.id : "";
     }).filter(Boolean);
-  }
-
-  private runtimeNodeId(value: unknown): string | null {
-    const row = value as Record<string, unknown> | null;
-    if (!row) return null;
-    const data = row.data as Record<string, unknown> | undefined;
-    const node = row.node as Record<string, unknown> | undefined;
-    const nodeData = node?.data as Record<string, unknown> | undefined;
-    const id = typeof row.id === "string" ? row.id : typeof data?.id === "string" ? data.id : typeof node?.id === "string" ? node.id : typeof nodeData?.id === "string" ? nodeData.id : null;
-    return id;
   }
 
   private expandGroupNodes(nodes: CanvasNodeSnapshot[], selectedIds: string[]): CanvasNodeSnapshot[] {

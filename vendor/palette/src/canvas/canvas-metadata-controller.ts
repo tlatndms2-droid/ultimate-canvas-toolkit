@@ -87,12 +87,12 @@ export class CanvasMetadataController {
     if (linked) nodeEl.addClass("cp-canvas-linked");
     const layer = nodeEl.createDiv({ cls: `cp-canvas-metadata cp-canvas-metadata--${type}`, attr: { "aria-label": "Canvas Palette metadata" } });
     if (linked) {
-      const linkLabel = `링크 ${numberedLink?.number}/${numberedLink?.total} · Side Palette에서 보기`;
+      const linkLabel = `링크 ${numberedLink?.number}/${numberedLink?.total}`;
       const linkBadge = layer.createEl("button", { cls: "clickable-icon cp-canvas-link-badge", attr: { type: "button", "aria-label": linkLabel, title: linkLabel } });
       setIcon(linkBadge, "link-2");
       linkBadge.createSpan({ cls: "cp-canvas-link-badge__number", text: String(numberedLink?.number ?? "") });
       linkBadge.addEventListener("pointerdown", (event) => event.stopPropagation());
-      linkBadge.addEventListener("click", (event) => { event.preventDefault(); event.stopPropagation(); void this.plugin.revealPaletteItemForCanvasNode(canvasPath, nodeId); });
+      linkBadge.addEventListener("click", (event) => { event.preventDefault(); event.stopPropagation(); });
       linkBadge.addEventListener("dblclick", (event) => { event.preventDefault(); event.stopPropagation(); });
     }
     if (supportsFaces && state.facesEnabled) {

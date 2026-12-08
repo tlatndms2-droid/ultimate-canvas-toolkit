@@ -91,7 +91,6 @@ export default class UctPlugin extends Plugin {
     await this.loadFeature('palette',Palette,'canvas-palette',(module:any)=>{
       module.miniPalette=this.mini;
       module.collectCanvasSelection=(anchor?:HTMLElement)=>this.collectFromButton(anchor);module.cutCanvasSelection=()=>this.collect(true);
-      module.scheduleCanvasSync=()=>{};module.refreshMarkdownSource=async()=>{};module.reconcileLoadedMarkdownSources=()=>{};module.handleDeletedCanvas=()=>{};
       module.syncPaletteItemToCanvas=async()=>{};
       module.handleVaultRename=async(file:any,oldPath:string)=>{renameSource(this.library,oldPath,file.path);const records=module.store.data.canvasNodeMetadata;for(const key of Object.keys(records)){if(key===oldPath||key.startsWith(oldPath+'#uct-portal:')||key.startsWith(oldPath+'/')){records[file.path+key.slice(oldPath.length)]=records[key];delete records[key];}}module.store.changed();await this.saveLibrary();};
       module.store.reconcileDeletedFile=(path:string,folder:boolean)=>{removeSource(this.library,path,folder);void this.saveLibrary();};

@@ -1,4 +1,4 @@
-export type HighlightExportDestination = "canvas" | "side" | "mini";
+export type HighlightExportDestination = "canvas" | "mini";
 export type HighlightCanvasLayout = "bundle" | "mindmap";
 
 interface HighlightMatch { start: number; end: number; content: string; }

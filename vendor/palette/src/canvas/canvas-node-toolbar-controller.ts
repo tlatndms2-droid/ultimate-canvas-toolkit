@@ -10,8 +10,6 @@ interface CanvasNodeToolbarActions {
   editMetadata: (nodes: CanvasRuntimeNodeLike[]) => void;
   collectToMini: (anchor: HTMLElement) => void;
   cutToMini: () => void;
-  saveToSide: (anchor: HTMLElement) => void;
-  exportStructure: (anchor: HTMLElement) => void;
   supportsFaces: (node: CanvasRuntimeNodeLike) => boolean;
   facesEnabled: (canvasPath: string, nodeId: string) => boolean;
   enableFaces: (canvasPath: string, nodeId: string) => void;
