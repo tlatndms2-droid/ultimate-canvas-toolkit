@@ -12,6 +12,7 @@ import {addPin} from './pin';
 import {VisionGroups} from './vision-group';
 import {Store,CanvasState,CanvasDocument,CanvasNode,Collection,Settings,Ref,emptyStore,emptyCanvas,defaultSettings,clone,copyOutlinerHistory,uid,sync,purgeMissing,hierarchy,sorted,nodeName,register,unregister,addRef,moveCollection,deleteCollection,documentKey,SortMode,normalizeCollectionRefs,placeCollection,collectionCounts,matchesSearch} from './model';
 const VIEW='uct-outliner';
+const SPACE='#uct-portal:';
 class Prompt extends Modal {constructor(app:any,readonly titleText:string,readonly value:string,readonly done:(v:string)=>void){super(app)}onOpen(){this.contentEl.createEl('h3',{text:this.titleText});let value=this.value;const submit=()=>{if(!value.trim())return;this.done(value.trim());this.close();};new Setting(this.contentEl).addText(t=>{t.setValue(value).onChange(v=>value=v);t.inputEl.setAttribute('aria-label',this.titleText);t.inputEl.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();submit();}});window.setTimeout(()=>{t.inputEl.focus();t.inputEl.select();},0);}).addButton(b=>b.setButtonText('취소').onClick(()=>this.close())).addButton(b=>b.setButtonText('확인').setCta().onClick(submit));} }
 class Confirm extends Modal {constructor(app:any,readonly message:string,readonly done:()=>void){super(app)}onOpen(){this.contentEl.createEl('p',{text:this.message});new Setting(this.contentEl).addButton(b=>b.setButtonText('취소').onClick(()=>this.close())).addButton(b=>b.setButtonText('확인').setWarning().onClick(()=>{this.done();this.close()}));}}
 export class OutlinerView extends ItemView {
@@ -57,11 +58,15 @@ export default class CanvasOutliner extends Plugin {
  canvasPaths(){return new Set<string>(this.app.workspace.getLeavesOfType('canvas').map(l=>(l.view as any).file?.path??l.getViewState().state?.file).filter((p):p is string=>typeof p==='string'));}
  handleLayout(){const previous=this.adapter.leaf;this.adapter.reconcileLeaves(this.app.workspace.getLeavesOfType('canvas'));if(previous!==this.adapter.leaf||!this.adapter.canvas)this.renderAll();this.vision?.render();const open=this.canvasPaths();for(const path of this.openCanvasPaths)if(!open.has(path))void this.reconcileClosed(path);this.openCanvasPaths=open;void this.refresh();}
  reconcileClosed(path:string):Promise<void>{const existing=this.closedReads.get(path);if(existing)return existing;if(this.canvasPaths().has(path))return Promise.resolve();
-  const task=(async()=>{try{const state=this.store.canvases[path],file=this.app.vault.getAbstractFileByPath(path);if(!state||!(file instanceof TFile))return;
+  const task=(async()=>{try{const state=this.store.canvases[path],file=this.app.vault.getAbstractFileByPath(path),spaces=Object.keys(this.store.canvases).filter(k=>k.startsWith(path+SPACE));if((!state&&!spaces.length)||!(file instanceof TFile))return;
    const doc=JSON.parse(await this.app.vault.read(file)) as CanvasDocument;
    if(this.canvasPaths().has(path)||this.store.canvases[path]!==state||!Array.isArray(doc.nodes)||!Array.isArray(doc.edges))return;
    // Read the final saved file, never an unload-time empty graph.
-   sync(state,doc);purgeMissing(state);await this.save();
+   if(state){sync(state,doc);purgeMissing(state);}
+   // Portal spaces keep their own records; prune them against that portal's saved graph.
+   const portals=(doc as any).canvasPortal?.portals;
+   if(portals&&typeof portals==='object')for(const key of spaces){const graph=portals[key.slice(path.length+SPACE.length)]?.graph;if(!Array.isArray(graph?.nodes)){delete this.store.canvases[key];continue;}purgeMissing(this.store.canvases[key],new Set(graph.nodes.map((n:CanvasNode)=>n.id)));}
+   await this.save();
   }catch(e){console.error('Canvas Outliner close reconciliation',e);}finally{this.closedReads.delete(path);}})();this.closedReads.set(path,task);return task;}
  prompt(title:string,value:string,done:(v:string)=>void){new Prompt(this.app,title,value,done).open();}
  confirm(message:string,done:()=>void){new Confirm(this.app,message,done).open();}
@@ -95,7 +100,7 @@ export default class CanvasOutliner extends Plugin {
  this.registerEvent(this.app.workspace.on('file-menu',(menu,file)=>{if(file instanceof TFile&&file.extension==='canvas')menu.addItem(i=>i.setTitle('Canvas Outliner 열기').setIcon('list-tree').onClick(()=>void this.openSidebar()));}));
  this.registerEvent((this.app.workspace as any).on('canvas:node-menu',(menu:Menu,node:any)=>this.nodeMenu(menu,node)));
  this.registerEvent((this.app.workspace as any).on('canvas:selection-menu',(menu:Menu)=>this.selectionMenu(menu)));
- this.registerEvent(this.app.vault.on('rename',(file,old)=>{if(this.store.canvases[old]){this.store.canvases[file.path]=this.store.canvases[old];delete this.store.canvases[old];if(this.store.identityTransfers?.[old]){this.store.identityTransfers[file.path]=this.store.identityTransfers[old];delete this.store.identityTransfers[old];}this.save();}}));
+ this.registerEvent(this.app.vault.on('rename',(file,old)=>{const keys=Object.keys(this.store.canvases).filter(k=>k===old||k.startsWith(old+SPACE));if(keys.length){for(const k of keys){this.store.canvases[file.path+k.slice(old.length)]=this.store.canvases[k];delete this.store.canvases[k];}if(this.store.identityTransfers?.[old]){this.store.identityTransfers[file.path]=this.store.identityTransfers[old];delete this.store.identityTransfers[old];}this.save();}}));
  const copies=observeCopies<TFile,CanvasState>(this.app.vault,{normalize:normalizePath,
   capture:file=>clone(this.store.canvases[file.path]??emptyCanvas()),
   complete:async(file,state)=>{await this.identityBootstrap;await this.identity.ensure(file.path,state);this.lastDoc='';
@@ -135,8 +140,11 @@ export default class CanvasOutliner extends Plugin {
    if(!this.store.canvases[path]&&!this.store.identityTransfers?.[path]&&!markerId(canvasText(await this.app.vault.read(candidate))))continue;
    await this.identity.ensure(path);this.identityErrors.delete(path);
   }catch(error){this.identityFailure(path,error);}}
-  this.identityReady=true;
+  this.identityReady=true;this.dropMissingCanvases();this.sweepRevisions();
  }
+ // Only after identities resolve: a canvas moved while Obsidian was closed adopts its old record by marker first.
+ dropMissingCanvases(){let dropped=0;for(const key of Object.keys(this.store.canvases)){const path=key.split(SPACE)[0];if(this.store.identityTransfers?.[path]||this.identityErrors.has(path)||this.app.vault.getAbstractFileByPath(path) instanceof TFile)continue;delete this.store.canvases[key];dropped++;}if(dropped){console.info('Canvas Outliner: removed records of '+dropped+' missing canvases');void this.save();}}
+ sweepRevisions(){void this.settingsFile.sweep().then(n=>{if(n)console.info('Canvas Outliner: removed '+n+' unreferenced revision files');}).catch(e=>console.error('Canvas Outliner revision sweep',e));}
  async writeIdentity(path:string,previous:string|null,id:string):Promise<CanvasDocument>{
   const file=this.app.vault.getAbstractFileByPath(path);if(!(file instanceof TFile))throw Error('Canvas missing: '+path);
   const views=this.app.workspace.getLeavesOfType('canvas').map(l=>l.view as any).filter(v=>v.file?.path===path&&v.canvas&&typeof v.data==='string');

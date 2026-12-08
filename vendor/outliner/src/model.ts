@@ -36,7 +36,7 @@ export function sync(state:CanvasState,doc:CanvasDocument,now=Date.now(),seriali
   if(snapshotChanged)state.snapshot=ownSnapshot(JSON.parse(raw),raw);
   const refsChanged=normalizeCollectionRefs(state,doc);return changed||refsChanged||snapshotChanged;
 }
-export function purgeMissing(s:CanvasState){const ids=new Set(s.snapshot?.nodes.map(x=>x.id)||[]);s.registered=s.registered.filter(x=>ids.has(x));for(const c of s.collections)c.refs=c.refs.filter(x=>x.kind!=='node'||ids.has(x.id));s.steps=s.steps.filter(x=>x.kind!=='node'||ids.has(x.target));for(const id of Object.keys(s.meta))if(!ids.has(id))delete s.meta[id];if(!s.steps.some(x=>x.id===s.current))s.current=s.steps[0]?.id??null;}
+export function purgeMissing(s:CanvasState,ids=new Set(s.snapshot?.nodes.map(x=>x.id)||[])){if(s.visionGroups)s.visionGroups=s.visionGroups.filter(a=>!a.native||ids.has(a.id));s.registered=s.registered.filter(x=>ids.has(x));for(const c of s.collections)c.refs=c.refs.filter(x=>x.kind!=='node'||ids.has(x.id));s.steps=s.steps.filter(x=>x.kind!=='node'||ids.has(x.target));for(const id of Object.keys(s.meta))if(!ids.has(id))delete s.meta[id];if(!s.steps.some(x=>x.id===s.current))s.current=s.steps[0]?.id??null;}
 export function hierarchy(doc:CanvasDocument,s:CanvasState){
   const groups=doc.nodes.filter(n=>n.type==='group'&&!s.visionGroups?.some(a=>a.id===n.id));const parents=new Map<string,string|null>();
   const choose=(list:CanvasNode[])=>list.sort((a,b)=>area(a)-area(b)||(s.meta[b.id]?.order??0)-(s.meta[a.id]?.order??0))[0]?.id??null;

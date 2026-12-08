@@ -34,3 +34,12 @@ test('legacy changes during migration and fragment write corruption never activa
 test('v1 export contains current state without overwriting preserved original or active index',()=>fixture(async(dir,data)=>{
  const f=new File(dir);await f.load();await f.save(data);data.settings.sort='new';await f.save(data);await f.exportLegacy('outliner-export.json');assert.equal(JSON.stringify(JSON.parse(await fs.readFile(path.join(dir,'outliner-export.json'),'utf8'))),JSON.stringify(data));assert.equal(JSON.parse(await fs.readFile(path.join(dir,'data.json'),'utf8')).settings.sort,'custom');await assert.rejects(f.exportLegacy('data.json'));await assert.rejects(f.exportLegacy('state-index.json'));await assert.rejects(f.exportLegacy('outliner-export.json'),/already exists/);
 }));
+test('sweep removes only old unreferenced revisions and temp files, keeping index and backup revisions',()=>fixture(async(dir,data)=>{
+ const f=new File(dir);await f.load();await f.save(data);data.settings.sort='second';await f.save(data);
+ const revisions=path.join(dir,'canvas-state-v2'),orphan=path.join(revisions,'00000000-0000-0000-0000-000000000000.json'),fresh=path.join(revisions,'11111111-1111-1111-1111-111111111111.json'),temp=path.join(dir,'state-index.json.22222222-2222-2222-2222-222222222222.tmp'),past=new Date(Date.now()-2*3_600_000);
+ await fs.writeFile(orphan,'{}');await fs.writeFile(fresh,'{}');await fs.writeFile(temp,'{}');await fs.utimes(orphan,past,past);await fs.utimes(temp,past,past);
+ const keep=new Set<string>();for(const name of ['state-index.json','state-index.backup.json'])for(const p of Object.values(JSON.parse(await fs.readFile(path.join(dir,name),'utf8')).parts) as any[])keep.add(p.file);
+ for(const file of keep)await fs.utimes(path.join(revisions,file),past,past);
+ assert.equal(await f.sweep(),2);await assert.rejects(fs.access(orphan));await assert.rejects(fs.access(temp));await fs.access(fresh);for(const file of keep)await fs.access(path.join(revisions,file));
+ assert.equal(JSON.stringify((await new File(dir).load()).data),JSON.stringify(data));
+}));

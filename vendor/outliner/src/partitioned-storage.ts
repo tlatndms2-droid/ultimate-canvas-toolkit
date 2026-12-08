@@ -82,6 +82,20 @@ export class CanvasSettingsFile {
   // Only retire revisions from our known former backup, never unknown in-flight files.
   if(equal(await this.read(INDEX).catch(()=>null),raw))for(const file of obsolete)if(!keep.has(file))await this.io.unlink(join(this.dir,DIR,file)).catch(()=>{});
  }
+ /** Remove revisions and temp files no index points to. A failed or interrupted save leaves them behind forever. */
+ sweep(maxAgeMs=3_600_000):Promise<number>{
+  const operation=this.tail.catch(()=>{}).then(async()=>{
+   if(!this.index)return 0;
+   const keep=new Set(Object.values(this.index.parts).map(p=>p.file)),backup=await this.read(BACKUP);
+   if(backup){try{for(const p of Object.values(this.parse(backup).parts))keep.add(p.file);}catch{return 0;}}
+   const old=async(path:string)=>Date.now()-(await this.io.stat(path)).mtimeMs>=maxAgeMs;
+   let removed=0;
+   for(const name of await this.io.readdir(join(this.dir,DIR)).catch(()=>[] as string[])){const path=join(this.dir,DIR,name);if(keep.has(name)||!/^\w{8}-\w{4}-\w{4}-\w{4}-\w{12}\.json$/.test(name)||!await old(path))continue;await this.io.unlink(path);removed++;}
+   for(const name of await this.io.readdir(this.dir)){const path=join(this.dir,name);if(!/^state-index(\.backup)?\.json\.[\w-]{36}\.tmp$/.test(name)||!await old(path))continue;await this.io.unlink(path);removed++;}
+   return removed;
+  });
+  this.tail=operation;return operation;
+ }
  async exportLegacy(destination:string){
   if(destination==='data.json'||destination===INDEX)throw Error('Export must not overwrite the preserved original or index');
   if(!/^[a-zA-Z0-9_-]+\.json$/.test(destination))throw Error('Invalid export name');
