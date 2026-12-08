@@ -102,9 +102,6 @@ export default class UctPlugin extends Plugin {
     palette.store.flush=()=>this.flushPalette();
     palette.store.getCanvasNodeMetadata=(path:string,id:string,view?:any)=>{const meta=this.metadata(path,id,view);return meta?{...meta,tags:[]}:undefined;};
     palette.store.setCanvasNodeMetadata=(path:string,id:string,meta:any)=>{const view=this.canvasView();palette.store.setMetadataRecord(this.spaceKey(path,view),id,{...meta,tags:[]},Date.now());palette.store.changed();this.canvasRuntime.changed(view,'metadata',[id]);};
-    // Front/back faces must be stored under the portal space like labels and captions. They were stored
-    // under the outer Canvas path, so inside a portal turning faces on did nothing.
-    for(const name of ['setCanvasNodeFace','setCanvasNodeBack','enableCanvasNodeFaces','disableCanvasNodeFaces']){const original=palette.store[name].bind(palette.store);palette.store[name]=(path:string,id:string,...rest:any[])=>{const view=this.canvasView();const result=original(this.spaceKey(path,view),id,...rest);this.canvasRuntime.changed(view,'metadata',[id]);return result;};}
     // Mini snapshots never participate in the old source-to-Palette sync graph.
     palette.store.linkedCanvasNodes=()=>[];
     palette.store.addPending=(item:any)=>{item.folderId=null;item.tags=[];this.library.items[item.id]=item;void this.saveLibrary();};

@@ -12,7 +12,7 @@ export function openItemPreview(root:UctPlugin,id:string){
       void (async()=>{try{if(file instanceof TFile&&file.extension.toLowerCase()==='md')stored.content=await root.app.vault.cachedRead(file);if(this.closed)return;
         if(itemKind(item).label==='오디오'&&file instanceof TFile)body.createEl('audio',{attr:{src:root.app.vault.getResourcePath(file),controls:'true'}});
         else if(item.type==='link'&&item.webLink&&render.renderYouTubePlayer(body,item.webLink.url)){}
-        else await render.render(body,stored,false,360,root.palette.store.data.uiState.miniItemFaces?.[id]??'front');
+        else await render.render(body,stored,false,360,'front');
       }catch(error){if(!this.closed)body.setText('미리보기를 열 수 없습니다.');}})();
       this.scope.register([],'Escape',()=>{this.close();return false;});
     }

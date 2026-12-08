@@ -2,7 +2,7 @@ import type CanvasPalettePlugin from "../main";
 import { DEFAULT_SIDE_LAYOUT, migrateData } from "./defaults";
 import { createId } from "./ids";
 import { IMAGE_EXTENSIONS } from "./media";
-import type { CardFace, Collection, NumberedCanvasLink, PaletteData, PaletteItem, PaletteMetadata, PaletteWorkspace } from "./types";
+import type { Collection, NumberedCanvasLink, PaletteData, PaletteItem, PaletteMetadata, PaletteWorkspace } from "./types";
 
 export type StoreChange = { kind: "selection"; surface: "side" | "mini" } | { kind: "items"; itemIds: string[] } | { kind: "ui"; surface: "mini" } | { kind: "all" };
 type Listener = (change: StoreChange) => void;
@@ -154,19 +154,6 @@ export class PaletteStore {
     void this.plugin.syncPaletteItemToCanvas(item);
   }
 
-  setItemBack(id: string, backContent: string): void {
-    const item = this.data.items[id];
-    if (!item || item.backContent === backContent) return;
-    item.facesEnabled = true;
-    this.updateItem(id, { displayTitle: item.displayTitle, tags: item.tags, label: item.label, labelColor: item.labelColor, caption: item.caption, backContent });
-  }
-
-  setPaletteFace(location: "side" | "mini", itemId: string, face: CardFace): void {
-    if (location === "side") (this.data.uiState.sideItemFaces ??= {})[itemId] = face;
-    else (this.data.uiState.miniItemFaces ??= {})[itemId] = face;
-    this.changed();
-  }
-
   getCanvasNodeMetadata(canvasPath: string, nodeId: string, _view?: unknown): PaletteMetadata | undefined {
     return this.data.canvasNodeMetadata[canvasPath]?.[nodeId];
   }
@@ -205,57 +192,6 @@ export class PaletteStore {
     const next = this.captionFontSize(value);
     if (this.data.settings.canvasCaptionFontSize === next) return;
     this.data.settings.canvasCaptionFontSize = next;
-    this.changed();
-  }
-
-  setCanvasNodeBack(canvasPath: string, nodeId: string, backContent: string): void {
-    const current = this.canvasNodeState(canvasPath, nodeId);
-    const modifiedAt = Date.now();
-    this.setMetadataRecord(canvasPath, nodeId, { ...current, backContent, facesEnabled: true }, modifiedAt);
-    const linkedItems = Object.values(this.data.items).filter((item) => this.itemHasLinkedNode(item, canvasPath, nodeId));
-    for (const item of linkedItems) {
-      item.backContent = backContent;
-      item.facesEnabled = true;
-      item.modifiedAt = modifiedAt;
-      this.applyItemMetadataToLinkedNodes(item);
-    }
-    this.changed();
-  }
-
-  setCanvasNodeFace(canvasPath: string, nodeId: string, currentFace: CardFace): void {
-    const current = this.canvasNodeState(canvasPath, nodeId);
-    this.setMetadataRecord(canvasPath, nodeId, { ...current, currentFace }, current.modifiedAt);
-    this.changed();
-  }
-
-  enableCanvasNodeFaces(canvasPath: string, nodeId: string): void {
-    const current = this.canvasNodeState(canvasPath, nodeId);
-    const linkedItems = Object.values(this.data.items).filter((item) => this.itemHasLinkedNode(item, canvasPath, nodeId));
-    if (current.facesEnabled && linkedItems.every((item) => item.facesEnabled)) return;
-    this.setMetadataRecord(canvasPath, nodeId, { ...current, facesEnabled: true }, current.modifiedAt);
-    for (const item of linkedItems) {
-      item.facesEnabled = true;
-      this.applyItemMetadataToLinkedNodes(item);
-    }
-    this.changed();
-  }
-
-  disableCanvasNodeFaces(canvasPath: string, nodeId: string): void {
-    const current = this.canvasNodeState(canvasPath, nodeId);
-    const linkedItems = Object.values(this.data.items).filter((item) => this.itemHasLinkedNode(item, canvasPath, nodeId));
-    const modifiedAt = Date.now();
-    this.setMetadataRecord(canvasPath, nodeId, { ...current, currentFace: "front", facesEnabled: false }, modifiedAt);
-    for (const item of linkedItems) {
-      item.facesEnabled = false;
-      item.modifiedAt = modifiedAt;
-      delete (this.data.uiState.sideItemFaces ??= {})[item.id];
-      delete (this.data.uiState.miniItemFaces ??= {})[item.id];
-      this.applyItemMetadataToLinkedNodes(item);
-      for (const location of this.linkedCanvasNodes(item)) {
-        const linkedState = this.canvasNodeState(location.canvasPath, location.nodeId);
-        this.setMetadataRecord(location.canvasPath, location.nodeId, { ...linkedState, currentFace: "front", facesEnabled: false }, modifiedAt);
-      }
-    }
     this.changed();
   }
 

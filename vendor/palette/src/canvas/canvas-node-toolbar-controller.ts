@@ -10,10 +10,6 @@ interface CanvasNodeToolbarActions {
   editMetadata: (nodes: CanvasRuntimeNodeLike[]) => void;
   collectToMini: (anchor: HTMLElement) => void;
   cutToMini: () => void;
-  supportsFaces: (node: CanvasRuntimeNodeLike) => boolean;
-  facesEnabled: (canvasPath: string, nodeId: string) => boolean;
-  enableFaces: (canvasPath: string, nodeId: string) => void;
-  disableFaces: (canvasPath: string, nodeId: string) => void;
   isLinked: (canvasPath: string, nodeId: string) => boolean;
   unlink: (canvasPath: string, nodeId: string) => void;
 }
@@ -83,13 +79,11 @@ export class CanvasNodeToolbarController {
     const selection = runtime.selection instanceof Set ? [...runtime.selection] as CanvasRuntimeNodeLike[] : [];
     const nodes = selection.filter((node) => Boolean(this.nodeId(node)));
     const singleNodeId = nodes.length === 1 ? this.nodeId(nodes[0]) : "";
-    const supportsFaces = nodes.length === 1 && this.actions.supportsFaces(nodes[0]);
-    const facesEnabled = singleNodeId && supportsFaces ? this.actions.facesEnabled(context.file.path, singleNodeId) : false;
     const linked = singleNodeId ? this.actions.isLinked(context.file.path, singleNodeId) : false;
-    const selectionKey = `${nodes.map((node) => this.nodeId(node)).sort().join("|")}:${supportsFaces ? "eligible" : "excluded"}:${facesEnabled ? "faces" : "plain"}:${linked ? "linked" : "local"}`;
+    const selectionKey = `${nodes.map((node) => this.nodeId(node)).sort().join("|")}:${linked ? "linked" : "local"}`;
     const currentButtons = menuEl.querySelectorAll(":scope > .cp-canvas-toolbar-action");
     const separator = menuEl.querySelector(":scope > .cp-canvas-toolbar-separator");
-    const expectedButtons = 2 + (singleNodeId && supportsFaces ? 1 : 0) + (linked ? 1 : 0);
+    const expectedButtons = 2 + (linked ? 1 : 0);
     if (nodes.length === 0) { this.clear(menuEl); return; }
     if (menuEl.dataset.cpToolbarSelectionKey === selectionKey && currentButtons.length === expectedButtons && separator) return;
     this.clear(menuEl);
@@ -97,8 +91,6 @@ export class CanvasNodeToolbarController {
     menuEl.createSpan({ cls: "cp-canvas-toolbar-separator", attr: { "aria-hidden": "true" } });
     this.button(menuEl, "inbox", "Collect to Mini Palette", (button) => this.actions.collectToMini(button));
     this.button(menuEl, "scissors", "잘라내어 Mini Palette에 수집", () => this.actions.cutToMini(), "cp-canvas-toolbar-action--cut");
-    if (singleNodeId && supportsFaces && !facesEnabled) this.button(menuEl, "refresh-cw", "Enable Front / Back", () => this.actions.enableFaces(context.file.path, singleNodeId));
-    if (singleNodeId && supportsFaces && facesEnabled) this.button(menuEl, "circle-off", "Remove Front / Back", () => this.actions.disableFaces(context.file.path, singleNodeId));
     if (linked) this.button(menuEl, "unlink", "Unlink from Palette", () => this.actions.unlink(context.file.path, singleNodeId));
   }
 

@@ -94,60 +94,6 @@ export class CanvasAdapter {
     }).filter((value): value is CanvasContext => Boolean(value));
   }
 
-  supportsFrontBack(node: CanvasRuntimeNodeLike): boolean {
-    const data = node.getData?.();
-    if (data?.type === "text") return true;
-    return data?.type === "file" && Boolean(data.file);
-  }
-
-  beginBackDrag(node: CanvasRuntimeNodeLike, event: PointerEvent): boolean {
-    if (event.button !== 0 || !event.isPrimary || !node.nodeEl) return false;
-    const context = this.openContexts().find((candidate) => candidate.runtime.nodes?.get(node.id ?? "") === node);
-    const posFromEvt = context?.runtime.posFromEvt;
-    if (!context || !posFromEvt || !node.moveTo) return false;
-    const runtime = context.runtime;
-    const pointFromEvent = (pointerEvent: PointerEvent): { x: number; y: number } => posFromEvt.call(runtime, pointerEvent as unknown as MouseEvent);
-    const selected = runtime.selection instanceof Set && runtime.selection.has(node)
-      ? [...runtime.selection].filter((candidate) => candidate.moveTo)
-      : [node];
-    if (!(runtime.selection instanceof Set) || !runtime.selection.has(node)) runtime.selectOnly?.(node);
-    const startPoint = pointFromEvent(event);
-    const starts = selected.map((candidate) => ({
-      node: candidate,
-      x: candidate.x ?? candidate.getData?.().x ?? 0,
-      y: candidate.y ?? candidate.getData?.().y ?? 0,
-      width: candidate.width ?? candidate.getData?.().width ?? 0,
-      height: candidate.height ?? candidate.getData?.().height ?? 0
-    }));
-    const win = node.nodeEl.ownerDocument.defaultView;
-    if (!win) return false;
-    let moved = false;
-    const move = (moveEvent: PointerEvent): void => {
-      if (moveEvent.pointerId !== event.pointerId) return;
-      const point = pointFromEvent(moveEvent);
-      const delta = { x: point.x - startPoint.x, y: point.y - startPoint.y };
-      if (!moved && Math.hypot(delta.x, delta.y) < 3) return;
-      moved = true;
-      moveEvent.preventDefault();
-      for (const start of starts) {
-        start.node.nodeEl?.addClass("is-dragging");
-        start.node.moveTo?.({ x: start.x + delta.x, y: start.y + delta.y, width: start.width, height: start.height });
-      }
-    };
-    const finish = (finishEvent: PointerEvent): void => {
-      if (finishEvent.pointerId !== event.pointerId) return;
-      win.removeEventListener("pointermove", move, true);
-      win.removeEventListener("pointerup", finish, true);
-      win.removeEventListener("pointercancel", finish, true);
-      for (const start of starts) start.node.nodeEl?.removeClass("is-dragging");
-      if (moved) runtime.requestSave?.();
-    };
-    win.addEventListener("pointermove", move, true);
-    win.addEventListener("pointerup", finish, true);
-    win.addEventListener("pointercancel", finish, true);
-    return true;
-  }
-
   async collectSelection(): Promise<PaletteItem[]> {
     const context = this.activeContext();
     if (!context) { new Notice("Open a Canvas before collecting Canvas items."); return []; }

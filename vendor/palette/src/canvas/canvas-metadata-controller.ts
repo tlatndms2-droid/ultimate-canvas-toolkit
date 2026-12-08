@@ -1,7 +1,6 @@
-import { MarkdownRenderer, setIcon } from "obsidian";
+import { setIcon } from "obsidian";
 import type CanvasPalettePlugin from "../main";
 import type { NumberedCanvasLink, PaletteMetadata } from "../core/types";
-import { NativeMarkdownEditor } from "../editor/native-markdown-editor";
 import type { CanvasAdapter, CanvasRuntimeNodeLike } from "./canvas-adapter";
 
 export class CanvasMetadataController {
@@ -12,7 +11,6 @@ export class CanvasMetadataController {
   private destroyed = false;
   private readonly nodesByElement = new WeakMap<Element, CanvasRuntimeNodeLike>();
   private readonly activeEditors = new WeakSet<HTMLElement>();
-  private activeBackEditor: { nodeEl: HTMLElement; close: (save: boolean) => Promise<void> } | null = null;
   private readonly resizeObserver = new ResizeObserver((entries) => {
     for (const entry of entries) {
       const node = this.nodesByElement.get(entry.target);
@@ -60,7 +58,6 @@ export class CanvasMetadataController {
     this.resizeObserver.disconnect();
     this.attachmentObserver?.disconnect(); this.attachmentObserver = null;
     this.observedNodes.clear();
-    void this.activeBackEditor?.close(true);
     for (const context of this.adapter.openContexts()) {
       const nodes = context.runtime.nodes;
       if (!(nodes instanceof Map)) continue;
@@ -71,15 +68,13 @@ export class CanvasMetadataController {
   private decorate(node: CanvasRuntimeNodeLike, canvasPath: string, nodeId: string, metadata: PaletteMetadata | undefined, numberedLink?: NumberedCanvasLink): void {
     const nodeEl = node.nodeEl;
     if (!(nodeEl instanceof HTMLElement)) return;
-    if (this.activeBackEditor?.nodeEl === nodeEl) return;
     const activeEditor = nodeEl.querySelector<HTMLElement>(":scope > .cp-canvas-metadata .cp-canvas-metadata__editor");
     if (activeEditor && this.activeEditors.has(activeEditor)) return;
     const state = metadata ?? { tags: [], label: "", labelColor: "", caption: "", captionFontSize: 11, backContent: "", currentFace: "front" as const, facesEnabled: false, modifiedAt: 0 };
-    const supportsFaces = this.adapter.supportsFrontBack(node);
     const linked = Boolean(numberedLink);
     const data = node.getData?.();
     const type = data?.type ?? "unknown";
-    const signature = JSON.stringify([canvasPath, nodeId, state, supportsFaces, numberedLink, type, data?.width, data?.height, this.plugin.store.data.settings.canvasCaptionFontSize]);
+    const signature = JSON.stringify([canvasPath, nodeId, state, numberedLink, type, data?.width, data?.height, this.plugin.store.data.settings.canvasCaptionFontSize]);
     if (this.signatures.get(nodeEl) === signature && nodeEl.querySelector(":scope > .cp-canvas-metadata")) return;
     this.remove(node);
     this.signatures.set(nodeEl, signature);
@@ -94,25 +89,6 @@ export class CanvasMetadataController {
       linkBadge.addEventListener("pointerdown", (event) => event.stopPropagation());
       linkBadge.addEventListener("click", (event) => { event.preventDefault(); event.stopPropagation(); });
       linkBadge.addEventListener("dblclick", (event) => { event.preventDefault(); event.stopPropagation(); });
-    }
-    if (supportsFaces && state.facesEnabled) {
-      const flip = layer.createEl("button", { cls: "clickable-icon cp-canvas-face-toggle", attr: { type: "button", "aria-label": state.currentFace === "front" ? "Show back" : "Show front", title: state.currentFace === "front" ? "Show back" : "Show front" } });
-      setIcon(flip, "refresh-cw");
-      flip.addEventListener("pointerdown", (event) => event.stopPropagation());
-      flip.addEventListener("click", (event) => { event.preventDefault(); event.stopPropagation(); this.plugin.store.setCanvasNodeFace(canvasPath, nodeId, state.currentFace === "front" ? "back" : "front"); });
-    }
-    if (supportsFaces && state.facesEnabled && state.currentFace === "back") {
-      nodeEl.addClass("cp-canvas-showing-back");
-      const back = layer.createDiv({ cls: "cp-canvas-back markdown-rendered", attr: { title: "Double-click to edit the back" } });
-      void MarkdownRenderer.render(this.plugin.app, state.backContent, back, canvasPath, this.plugin).then(() => {
-        if (!state.backContent && !back.hasClass("is-editing")) back.createDiv({ cls: "cp-empty", text: "Write on the back…" });
-      });
-      back.addEventListener("pointerdown", (event) => {
-        if (back.hasClass("is-editing") || !this.adapter.beginBackDrag(node, event)) return;
-        event.preventDefault();
-        event.stopPropagation();
-      });
-      back.addEventListener("dblclick", (event) => { event.preventDefault(); event.stopPropagation(); void this.openInlineBackEditor(back, nodeEl, canvasPath, nodeId, state.backContent, data?.label ?? data?.text?.split(/\r?\n/, 1)[0] ?? "Canvas node"); });
     }
     if (state.label) {
       const header = layer.createDiv({ cls: "cp-canvas-metadata__header" });
@@ -148,49 +124,6 @@ export class CanvasMetadataController {
     this.observedNodes.set(nodeEl, node);
     this.resizeObserver.observe(nodeEl);
     this.updateScale(node);
-  }
-
-  private async openInlineBackEditor(back: HTMLElement, nodeEl: HTMLElement, canvasPath: string, nodeId: string, initialText: string, title: string): Promise<void> {
-    if (this.activeBackEditor?.nodeEl === nodeEl) return;
-    await this.activeBackEditor?.close(true);
-    back.empty();
-    back.addClass("is-editing");
-    const host = back.createDiv({ cls: "cp-canvas-back-editor cp-native-editor-host", attr: { "aria-label": `Edit ${title} back` } });
-    const editor = new NativeMarkdownEditor(this.plugin.app, { itemId: `${canvasPath}:${nodeId}`, kind: "card", file: null, title: `${title} — Back`, initialText });
-    let finishing = false;
-    const doc = back.ownerDocument;
-    const onOutsidePointer = (event: PointerEvent): void => {
-      if (!back.contains(event.target as Node)) void close(true);
-    };
-    const onKeyDown = (event: KeyboardEvent): void => {
-      event.stopPropagation();
-      if (event.key === "Escape") { event.preventDefault(); void close(true); }
-      else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") { event.preventDefault(); this.plugin.store.setCanvasNodeBack(canvasPath, nodeId, editor.getText()); }
-    };
-    const close = async (save: boolean): Promise<void> => {
-      if (finishing) return;
-      finishing = true;
-      doc.removeEventListener("pointerdown", onOutsidePointer, true);
-      host.removeEventListener("keydown", onKeyDown, true);
-      const text = editor.getText();
-      editor.detach();
-      this.signatures.delete(nodeEl);
-      if (this.activeBackEditor?.nodeEl === nodeEl) this.activeBackEditor = null;
-      if (save) this.plugin.store.setCanvasNodeBack(canvasPath, nodeId, text);
-      else this.refreshSoon();
-    };
-    this.activeBackEditor = { nodeEl, close };
-    host.addEventListener("pointerdown", (event) => event.stopPropagation());
-    host.addEventListener("dblclick", (event) => event.stopPropagation());
-    host.addEventListener("keydown", onKeyDown, true);
-    try {
-      await editor.mount(host, false);
-      window.requestAnimationFrame(() => editor.remeasure());
-      window.setTimeout(() => doc.addEventListener("pointerdown", onOutsidePointer, true), 0);
-    } catch (error) {
-      await close(false);
-      console.error("Canvas Palette could not mount the inline Back editor", error);
-    }
   }
 
   private makeInlineEditable(element: HTMLElement, label: string, value: string, onCommit: (value: string) => void): void {
