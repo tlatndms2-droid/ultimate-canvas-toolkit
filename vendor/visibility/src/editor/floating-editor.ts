@@ -2,21 +2,26 @@ import {App,Notice,setIcon,WorkspaceLeaf} from 'obsidian';
 import type {CanvasVisibilitySettings,EditableNodeTarget} from '../types';
 import {CanvasAdapter} from '../canvas/canvas-adapter';
 import {NativeMarkdownEditor} from './native-markdown-editor';
-import {resizable} from '../../../../src/resize';
+import {fitBounds,resizable} from '../../../../src/resize';
+const MIN_WIDTH=360,MIN_HEIGHT=320;
 let layer=0;
 export class FloatingEditor {
  overlayEl!:HTMLElement;panelEl!:HTMLElement;host!:HTMLElement;editor:NativeMarkdownEditor|null=null;
  private abort=new AbortController();private observer?:ResizeObserver;private unresize?:()=>void;
  private timer=0;private queue:Promise<void>=Promise.resolve();private lastText='';private closed=false;private closing=false;private composing=false;
  private returnLeaf:WorkspaceLeaf|null=null;private status!:HTMLElement;private savedHeight=0;private folded=false;
- constructor(private app:App,private adapter:CanvasAdapter,readonly target:EditableNodeTarget,private settings:CanvasVisibilitySettings,_offset:number,_settingsChanged:()=>void,private onClosed:()=>void){}
+ constructor(private app:App,private adapter:CanvasAdapter,readonly target:EditableNodeTarget,private settings:CanvasVisibilitySettings,_offset:number,private settingsChanged:()=>void,private onClosed:()=>void){}
  async open(){
   const doc=this.target.node.nodeEl.ownerDocument,win=doc.defaultView!;
   this.returnLeaf=this.app.workspace.getMostRecentLeaf();
   this.overlayEl=doc.body.createDiv({cls:'cv-editor-overlay'});this.panelEl=this.overlayEl.createDiv({cls:'cv-editor-panel'});
-  const w=Math.min(win.innerWidth-24,Math.max(480,win.innerWidth*this.settings.editorWidthPercent/100));
-  const h=Math.min(win.innerHeight-24,Math.max(320,win.innerHeight*this.settings.editorHeightPercent/100));
-  Object.assign(this.panelEl.style,{width:w+'px',height:h+'px',left:(win.innerWidth-w)/2+'px',top:(win.innerHeight-h)/2+'px'});
+  const saved=this.settings.editorBounds;
+  if(saved){const b=fitBounds(saved,win.innerWidth,win.innerHeight,MIN_WIDTH,MIN_HEIGHT);Object.assign(this.panelEl.style,{width:b.width+'px',height:b.height+'px',left:b.x+'px',top:b.y+'px'});}
+  else{
+   const w=Math.min(win.innerWidth-24,Math.max(480,win.innerWidth*this.settings.editorWidthPercent/100));
+   const h=Math.min(win.innerHeight-24,Math.max(320,win.innerHeight*this.settings.editorHeightPercent/100));
+   Object.assign(this.panelEl.style,{width:w+'px',height:h+'px',left:(win.innerWidth-w)/2+'px',top:(win.innerHeight-h)/2+'px'});
+  }
   const header=this.panelEl.createDiv({cls:'cv-editor-header'});header.createDiv({cls:'cv-editor-title',text:this.target.title});
   const actions=header.createDiv({cls:'cv-editor-actions'});
   const fold=actions.createEl('button',{cls:'clickable-icon',attr:{'aria-label':'편집기 접기'}});setIcon(fold,'minus');
@@ -34,9 +39,11 @@ export class FloatingEditor {
   this.abort.signal.addEventListener('abort',()=>this.app.workspace.offref(ref));
   this.host.addEventListener('input',()=>this.schedule(),{signal:this.abort.signal});
   this.panelEl.addEventListener('keydown',e=>{if(e.isComposing)return;if(e.key==='Escape'){e.preventDefault();e.stopPropagation();void this.close(true);}else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();e.stopPropagation();void this.flush().catch(()=>{});}},{capture:true,signal:this.abort.signal});
-  header.onpointerdown=e=>{if(e.button!==0||(e.target as HTMLElement).closest('button'))return;e.preventDefault();header.setPointerCapture(e.pointerId);const r=this.panelEl.getBoundingClientRect(),x=e.clientX,y=e.clientY;const move=(ev:PointerEvent)=>{this.panelEl.style.left=Math.max(0,Math.min(win.innerWidth-this.panelEl.offsetWidth,r.left+ev.clientX-x))+'px';this.panelEl.style.top=Math.max(0,Math.min(win.innerHeight-this.panelEl.offsetHeight,r.top+ev.clientY-y))+'px';};const end=()=>{header.removeEventListener('pointermove',move);header.removeEventListener('pointerup',end);header.removeEventListener('pointercancel',end);};header.addEventListener('pointermove',move,{signal:this.abort.signal});header.addEventListener('pointerup',end,{signal:this.abort.signal});header.addEventListener('pointercancel',end,{signal:this.abort.signal});};
-  this.unresize=resizable(this.panelEl,360,320,()=>this.editor?.remeasure());this.observer=new ResizeObserver(()=>this.editor?.remeasure());this.observer.observe(this.host);
+  header.onpointerdown=e=>{if(e.button!==0||(e.target as HTMLElement).closest('button'))return;e.preventDefault();header.setPointerCapture(e.pointerId);const r=this.panelEl.getBoundingClientRect(),x=e.clientX,y=e.clientY;let moved=false;const move=(ev:PointerEvent)=>{moved=true;this.panelEl.style.left=Math.max(0,Math.min(win.innerWidth-this.panelEl.offsetWidth,r.left+ev.clientX-x))+'px';this.panelEl.style.top=Math.max(0,Math.min(win.innerHeight-this.panelEl.offsetHeight,r.top+ev.clientY-y))+'px';};const end=()=>{header.removeEventListener('pointermove',move);header.removeEventListener('pointerup',end);header.removeEventListener('pointercancel',end);if(moved)this.saveBounds();};header.addEventListener('pointermove',move,{signal:this.abort.signal});header.addEventListener('pointerup',end,{signal:this.abort.signal});header.addEventListener('pointercancel',end,{signal:this.abort.signal});};
+  this.unresize=resizable(this.panelEl,MIN_WIDTH,MIN_HEIGHT,()=>this.editor?.remeasure(),()=>this.saveBounds());this.observer=new ResizeObserver(()=>this.editor?.remeasure());this.observer.observe(this.host);
  }
+ /** Called only when a move or resize ends, so dragging writes the settings file once. A folded panel keeps its unfolded height. */
+ private saveBounds(){const p=this.panelEl;this.settings.editorBounds={x:p.offsetLeft,y:p.offsetTop,width:p.offsetWidth,height:this.folded?this.savedHeight:p.offsetHeight};this.settingsChanged();}
  applyAppearance(){const s=this.settings as any;this.panelEl.style.setProperty('--uct-editor-background',s.editorBackground??'#ffffff');this.panelEl.style.setProperty('--uct-editor-opacity',String(s.editorOpacity??1));}
  activate(){this.overlayEl.style.setProperty('--cv-editor-layer',String(++layer));}
  private schedule(){if(this.closed||this.composing)return;const win=this.host.ownerDocument.defaultView!;win.clearTimeout(this.timer);this.timer=win.setTimeout(()=>void this.flush().catch(()=>{}),350);}

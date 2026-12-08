@@ -71,6 +71,8 @@ export interface CanvasVisibilitySettings {
   editorY: number | null;
   editorWidth: number | null;
   editorHeight: number | null;
+  /** Last quick-editor size and position. A new key, so values left in editorX..editorHeight by an older build are not reused. */
+  editorBounds: { x: number; y: number; width: number; height: number } | null;
   closeEditorOnOutsideClick: boolean;
 }
 

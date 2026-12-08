@@ -13,6 +13,7 @@ export const DEFAULT_SETTINGS: CanvasVisibilitySettings = {
   editorY: null,
   editorWidth: null,
   editorHeight: null,
+  editorBounds: null,
   closeEditorOnOutsideClick: false
 };
 
