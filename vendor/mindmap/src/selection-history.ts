@@ -23,6 +23,8 @@ export class SelectionHistory {
    return result;
   };
   history.push=pushWrapper;c.applyHistory=applyWrapper;
-  registerRuntimeCleanup(this,c,()=>{stopped=true;if(history.push===pushWrapper)history.push=push;if(c.applyHistory===applyWrapper)c.applyHistory=apply;});
+  // As with importData: an outer wrapper may restore ours after this cleanup runs, so check again once unloading is done.
+  const unwrap=()=>{if(history.push===pushWrapper)history.push=push;if(c.applyHistory===applyWrapper)c.applyHistory=apply;};
+  registerRuntimeCleanup(this,c,()=>{stopped=true;unwrap();window.setTimeout(unwrap,0);});
  }
 }

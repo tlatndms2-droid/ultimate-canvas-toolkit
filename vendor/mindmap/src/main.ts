@@ -244,7 +244,10 @@ export default class CanvasMindmap extends Plugin {
    }
    return originalImport.call(this,data,...args);
   };
-  c.importData=importWithTypes;registerRuntimeCleanup(this,c,()=>{stopped=true;if(c.importData===importWithTypes)c.importData=originalImport;});
+  // Portal usually wraps after us and restores our wrapper when it unloads, which can run after this cleanup.
+  // Check again once the other unload steps have run, so no Mindmap layer is left whatever the order.
+  const unwrap=()=>{if(c.importData===importWithTypes)c.importData=originalImport;};
+  c.importData=importWithTypes;registerRuntimeCleanup(this,c,()=>{stopped=true;unwrap();window.setTimeout(unwrap,0);});
   this.inputScopes.get(c.view.scope)?.();
   const cleanups:Array<()=>void>=[];
   const cleanup=()=>{for(const cb of cleanups.reverse())cb();cleanups.length=0;};
