@@ -121,3 +121,13 @@ test('file switch during setData await never saves the new target and preserves 
   assert.equal(f.canvasSaves,0,'must not call view.save after its target changed');
   assert.equal(Object.keys(f.root.library.items).length,1);
 });
+
+test('cut keeps a text edit to another card made while the Mini snapshot is being saved',async()=>{
+  const f=fixture();f.f.onLibrarySave=async()=>{
+    await Promise.resolve();const current=structuredClone(f.graph);
+    current.nodes.find((n:any)=>n.id==='remaining').text='edited, same card count';f.setGraph(current);
+  };
+  await loadCollect()(f.root,true);
+  assert.equal(f.graph.nodes.some((n:any)=>n.id==='selected'),false);
+  assert.equal(f.graph.nodes.find((n:any)=>n.id==='remaining')?.text,'edited, same card count');
+});
