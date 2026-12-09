@@ -49,17 +49,19 @@ export class SizeController {
 
  }
  keyup(key:string){if(this.hold&&(key===this.hold.key||key==='Control'||key==='Shift'))this.finish();}
- finish(){const h=this.hold;if(!h)return;this.hold=null;h.c.requestPushHistory.cancel?.();const after=h.c.getData();if(JSON.stringify(after)!==JSON.stringify(h.before)){h.c.pushHistory(after);this.committed.set(h.c,JSON.stringify(after));h.c.requestSave();}}
+ finish(){const h=this.hold;if(!h)return;this.hold=null;h.c.requestPushHistory.cancel?.();const after=h.c.getData();if(!sameSnapshot(after,h.before)){h.c.pushHistory(after);h.c.requestSave();}}
  swap(c:any,n:any,down:boolean){this.finish();const before=c.getData(),after=swapCards(before,n.id,down,this.host.settings.swapTolerance);if(after)this.apply(c,before,after);}
  resize(c:any,n:any,key:string){
   if(this.hold&&(this.hold.c!==c||this.hold.id!==n.id||this.hold.key!==key))this.finish();
   if(!this.hold){const before=c.getData();c.requestPushHistory.cancel?.();c.pushHistory(before);this.hold={c,id:n.id,key,before};}
   const min=c.config.minContainerDimension;if(!Number.isFinite(min))return;
-  const data:CanvasData=c.getData();const card=data.nodes.find(v=>v.id===n.id)!;
+  // While the key is held only this card changes on screen. Reading, importing and saving the whole canvas on
+  // every repeat made holding the key lag on large canvases; finish() records history and saves once on release.
+  const card={width:n.width,height:n.height};
   const delta=this.host.settings.resizeStep;
   if(key==='ArrowRight')card.width+=delta;if(key==='ArrowLeft')card.width=Math.max(min,card.width-delta);
   if(key==='ArrowDown')card.height+=delta;if(key==='ArrowUp')card.height=Math.max(min,card.height-delta);
-  if(n.isEditing){n.resize({width:card.width,height:card.height});}else c.importData(data,true);c.requestPushHistory.cancel?.();c.requestSave();
+  n.resize(card);c.requestPushHistory.cancel?.();
  }
  private apply(c:any,before:CanvasData,after:CanvasData){
   c.requestPushHistory.cancel?.();c.pushHistory(before);const history={data:[...c.history.data],current:c.history.current};
