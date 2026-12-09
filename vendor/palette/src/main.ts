@@ -72,7 +72,8 @@ export default class CanvasPalettePlugin extends Plugin {
           this.lastCanvasPath = activeCanvas.file.path;
           if (this.store.data.uiState.lastCanvasPath !== activeCanvas.file.path) {
             this.store.data.uiState.lastCanvasPath = activeCanvas.file.path;
-            this.store.changed();
+            // Only a setting changed: switching tabs used to rewrite the whole Mini library every time.
+            this.store.changed({ kind: "all" }, true);
           }
         }
         this.miniPalette.mount(); this.canvasCaptionControl.mount();
