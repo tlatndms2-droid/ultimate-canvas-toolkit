@@ -20,7 +20,8 @@ export class CanvasIdentity {
  private async apply(path:string,explicit?:CanvasState){
   const store=this.io.store(),journal=store.identityTransfers??(store.identityTransfers={});
   const doc=await this.io.read(path);if(!Array.isArray(doc.nodes)||!Array.isArray(doc.edges))throw Error('Invalid Canvas: '+path);
-  const incoming=markerId(doc),existing=store.canvases[path];
+  const existing=store.canvases[path],fileMarker=markerId(doc);
+  const incoming=fileMarker??(existing?.identityInRecord?existing.identity??null:null);
   let transfer=journal[path];
   if(!transfer){
    if(!explicit&&existing?.identity&&existing.identity===incoming)return;
@@ -39,9 +40,12 @@ export class CanvasIdentity {
   // Persist the complete configuration before changing the file identity. A restart
   // can finish either side of the two-file update without guessing a source.
   await this.io.save();
-  const written=await this.io.write(path,transfer.previous,transfer.identity);
+  // A canvas without a marker keeps its identity in this record, keyed by path, instead of the whole canvas
+  // file being rewritten to add one (about 2s on a 78MB canvas). Markers already in files are still read and kept.
+  const recordOnly=fileMarker===null;
+  const written=recordOnly?{...doc,canvasOutliner:{version:1 as const,id:transfer.identity}}:await this.io.write(path,transfer.previous,transfer.identity);
   const state=clone(transfer.state);sync(state,written);purgeMissing(state);
-  state.identity=transfer.identity;store.canvases[path]=state;delete journal[path];
+  state.identity=transfer.identity;if(recordOnly)state.identityInRecord=true;else delete state.identityInRecord;store.canvases[path]=state;delete journal[path];
   try{await this.io.save();}catch(error){
    if(existing)store.canvases[path]=existing;else delete store.canvases[path];
    journal[path]=transfer;throw error;
