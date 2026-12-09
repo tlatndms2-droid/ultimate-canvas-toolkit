@@ -319,7 +319,7 @@ module.exports = class CanvasPortal extends Plugin {
       if (!v.canvas || !v.file || this.sessions.has(v)) continue;
       try { this.attach(v); } catch (e) { this.notifyError(e); }
     }
-    for (const [v, s] of this.sessions) if (!v.containerEl.isConnected) { this.detach(s); this.sessions.delete(v);const undo=this.viewHooks.get(v);undo?.();this.viewHooks.delete(v); }
+    for (const [v, s] of this.sessions) if (!v.containerEl.isConnected) { this.detach(s, s.c.nodes.size === 0); this.sessions.delete(v);const undo=this.viewHooks.get(v);undo?.();this.viewHooks.delete(v); }
   }
   attach(v) {
     this.hookViewState(v);
@@ -922,14 +922,16 @@ module.exports = class CanvasPortal extends Plugin {
     for(const n of nodes.length?nodes:[{x:pos.x,y:pos.y,width:160,height:80,text:'빈 포탈 해제'}]){const el=p.ghosts.createDiv({cls:'cp-placement-node',text:(n.label||(n.type==='file'?n.file:M.title(n.text))||'카드').slice(0,60)});Object.assign(el.style,{left:`${(n.x-s.c.x)*zoom+s.c.canvasRect.cx-area.left}px`,top:`${(n.y-s.c.y)*zoom+s.c.canvasRect.cy-area.top}px`,width:`${n.width*zoom}px`,height:`${n.height*zoom}px`});}
   }
   cancelPreview(s){if(!s.preview)return;s.preview.target?.nodeEl?.removeClass('cp-move-target');s.preview.host.remove();s.preview=null;s.c.wrapperEl.focus();}
-  detach(s) {
+  // closed: the tab is gone and its canvas is already empty. Obsidian empties it first and has saved it already, so capturing
+  // the empty canvas only raised a false "exit portal not found" error; clean up without capturing or saving.
+  detach(s, closed = false) {
     s.lastPosition=this.positionState(s);s.detaching=true;
     clearTimeout(s.positionTimer);this.pendingPositions.set(s.v,s.lastPosition);
     s.deleteModal?.close();
     this.cancelPreview(s);
     if (s.frame != null) cancelAnimationFrame(s.frame);
     s.observer?.disconnect(); window.removeEventListener('dblclick', s.doubleWindow, true);
-    try {
+    if (!closed) try {
       this.capture(s);
       if (s.current) { this.rememberHistory(s); s.current = null; this.show(s, s.root); }
       // Keep native Canvas serialization pointed at the canonical root on disable.
