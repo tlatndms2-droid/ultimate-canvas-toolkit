@@ -17,6 +17,20 @@ interface MeasurableMarkdownView extends MarkdownView {
 
 type WorkspaceSplitConstructor = new (workspace: Workspace, direction: "horizontal" | "vertical") => EmbeddedWorkspaceSplit;
 
+// Obsidian keeps every open editor of one note in step on each keystroke ("quick-preview"). Editors without a
+// note all look like the same note (null === null), so typing in one card panel overwrote another open panel.
+// Panels without a note ignore that sync; panels for a note file still follow edits made in other tabs.
+let FileLessMarkdownView: (new (leaf: WorkspaceLeaf) => MarkdownView) | null = null;
+function createFileLessView(leaf: WorkspaceLeaf): MarkdownView {
+  FileLessMarkdownView ??= class extends MarkdownView {
+    onExternalDataChange(file: unknown, data: string): unknown {
+      if (!this.file) return;
+      return (MarkdownView.prototype as unknown as { onExternalDataChange?: (file: unknown, data: string) => unknown }).onExternalDataChange?.call(this, file, data);
+    }
+  };
+  return new FileLessMarkdownView(leaf);
+}
+
 /** Hosts Obsidian's real MarkdownView inside the floating panel. */
 export class NativeMarkdownEditor {
   private split: EmbeddedWorkspaceSplit | null = null;
@@ -56,7 +70,7 @@ export class NativeMarkdownEditor {
       }
       this.view = leaf.view;
     } else {
-      const view = new MarkdownView(leaf);
+      const view = createFileLessView(leaf);
       await leaf.open(view);
       view.setViewData(this.target.initialText, true);
       this.view = view;
