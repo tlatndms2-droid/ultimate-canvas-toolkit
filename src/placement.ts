@@ -7,6 +7,15 @@ import {preparePlacementImages,fittedImageSize} from './placement-image-size';
 import {waitForActiveCanvasSave} from './placement-save-wait';
 const M=require('../vendor/portal/src/model.cjs');
 type Part={item:any;nodes:any[];edges:any[];metadata:any[];x:number;y:number;width:number;height:number};
+/** What a move must see unchanged while its journal is written: card, line and portal counts, plus the
+ * cards around the drop spot. Turning the whole canvas into text twice per drop froze large canvases;
+ * edits elsewhere are not overwritten because the commit imports only the added cards. */
+export function placementWatch(root:any,space:string|null,area:{minX:number;minY:number;maxX:number;maxY:number}){
+  const graph=M.space(root,space);
+  const near=graph.nodes.filter((n:any)=>n.x<area.maxX&&n.x+n.width>area.minX&&n.y<area.maxY&&n.y+n.height>area.minY).map((n:any)=>[n.id,n.x,n.y,n.width,n.height]);
+  return JSON.stringify([root.nodes.length,root.edges.length,Object.keys(root.canvasPortal?.portals??{}).length,graph.nodes.length,graph.edges.length,near]);
+}
+const WATCH_MARGIN=400;
 export class MiniPlacement {
   private ids:string[]=[];private overlay:HTMLElement|null=null;private parts:Part[]=[];private context:any;private point:{x:number;y:number}|null=null;private busy=false;private collided=false;private collisionNodes:any[]=[];private contextKey="";
   private journal!:PlacementJournal;private ready=false;private idle:Promise<void>=Promise.resolve();private releaseIdle:(()=>void)|null=null;
@@ -98,7 +107,10 @@ export class MiniPlacement {
       for(const [id,snapshot] of this.preparedItems)if(JSON.stringify(this.root.library.items[id])!==snapshot)throw Error('배치 준비 중 보관 자료가 변경되어 취소했습니다. 수정한 Mini 자료는 유지됩니다.');
       if(this.root.palette.canvas.bundleCollides(ctx,{nodes:parts.flatMap(p=>p.nodes.map(n=>({...n,x:n.x+p.x,y:n.y+p.y})))},point,new Set(),'avoid-content-overlap'))throw Error('다른 카드와 겹치지 않는 위치에 놓아 주세요.');
       this.overlay?.remove();this.overlay=null;
-      this.root.portal.discover();const s=this.root.session(ctx.view);if(!s||s.busy||s.switching||s.preview||ctx.runtime.readonly)throw Error('현재 Canvas 공간이 아직 준비되지 않았습니다.');s.busy=true;lockedSession=s;this.root.portal.capture(s);const before=s.root;let after=structuredClone(before);const beforeJSON=copy?undefined:JSON.stringify(before);const added:string[]=[];const metadata:any[]=[];const targetSpace=s.current??null;const targetPath=ctx.file.path;
+      this.root.portal.discover();const s=this.root.session(ctx.view);if(!s||s.busy||s.switching||s.preview||ctx.runtime.readonly)throw Error('현재 Canvas 공간이 아직 준비되지 않았습니다.');s.busy=true;lockedSession=s;this.root.portal.capture(s);const before=s.root;let after=structuredClone(before);const added:string[]=[];const metadata:any[]=[];const targetSpace=s.current??null;const targetPath=ctx.file.path;
+      const placed=parts.flatMap(p=>p.nodes.map(n=>({x:n.x+p.x+point.x,y:n.y+p.y+point.y,width:n.width,height:n.height})));
+      const area={minX:Math.min(...placed.map(n=>n.x))-WATCH_MARGIN,minY:Math.min(...placed.map(n=>n.y))-WATCH_MARGIN,maxX:Math.max(...placed.map(n=>n.x+n.width))+WATCH_MARGIN,maxY:Math.max(...placed.map(n=>n.y+n.height))+WATCH_MARGIN};
+      const beforeWatch=copy?undefined:placementWatch(before,targetSpace,area);
       for(const part of parts){
         if(!this.root.library.items[part.item.id])throw Error('보관 항목이 변경되었습니다. 다시 배치하세요.');
         if(part.item.uctPortal){const transfer=part.item.uctPortal.transfer;const bounds=M.bounds(transfer.nodes);const result=M.pasteTransfer(after,transfer,targetSpace,{x:point.x+part.x-bounds.x,y:point.y+part.y-bounds.y});after=result.root;added.push(...result.nodes.map((n:any)=>n.id));}
@@ -117,7 +129,7 @@ export class MiniPlacement {
       if(ctx.view.file?.path!==targetPath||ctx.view.canvas!==ctx.runtime||(s.current??null)!==targetSpace)throw Error('배치 대상이 변경되어 취소했습니다. Mini 자료는 유지됩니다.');
       // Only a move awaits journal I/O before commit. Copies cannot interleave
       // with edits here; moves compare against the pre-await serialized graph.
-      if(!copy){this.root.portal.capture(s);if(JSON.stringify(s.root)!==beforeJSON)throw Error('저장 준비 중 Canvas가 변경되어 배치를 취소했습니다. 다시 놓아 주세요.');}
+      if(!copy){this.root.portal.capture(s);if(placementWatch(s.root,targetSpace,area)!==beforeWatch)throw Error('저장 준비 중 Canvas가 변경되어 배치를 취소했습니다. 다시 놓아 주세요.');}
       commitStarted=true;
       if(typeof this.root.portal.commitAddition==='function')await this.root.portal.commitAddition(s,after,added,true,()=>{if(!copy)this.root.mini.setPlacementPending?.(parts.map(part=>part.item.id),true);});
       else await this.root.portal.commitRoot(s,after,added,true);
