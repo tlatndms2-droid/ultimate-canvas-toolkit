@@ -87,10 +87,12 @@ class SplitModal extends Modal {
 }
 
 // Advanced Canvas stores auto resize per card as dynamicHeight. Fit such cards when editing ends.
+// Save only when the height changed: picking and releasing a card also ends editing, and an unneeded
+// save rewrites the whole canvas file (about 0.9s on a 1,200-card canvas).
 function watchAutoHeight(host:Host,node:any){
   const proto=Object.getPrototypeOf(node);if(!proto||proto.__uctAutoHeight)return;
   const original=proto.setIsEditing;if(typeof original!=='function')return;
-  const patched=function(this:any,editing:boolean,...rest:any[]){const result=original.call(this,editing,...rest);if(!editing&&this.getData?.().dynamicHeight)window.setTimeout(()=>{if(!this.isEditing){fitHeight([this]);this.canvas?.requestSave();}},10);return result;};
+  const patched=function(this:any,editing:boolean,...rest:any[]){const result=original.call(this,editing,...rest);if(!editing&&this.getData?.().dynamicHeight)window.setTimeout(()=>{if(!this.isEditing){const before=this.height;fitHeight([this]);if(this.height!==before)this.canvas?.requestSave();}},10);return result;};
   proto.setIsEditing=patched;proto.__uctAutoHeight=true;
   host.register(()=>{if(proto.setIsEditing===patched)proto.setIsEditing=original;delete proto.__uctAutoHeight;});
 }
