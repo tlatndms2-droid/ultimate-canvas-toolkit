@@ -37,11 +37,7 @@ export class PaletteStore {
     finally { if (--this.batchDepth === 0 && this.batchChanged) { this.batchChanged = false; this.changed(); } }
   }
 
-  /** True while every change since the last save left Mini items alone, so the 50MB+ library need not be written. */
-  settingsOnly = true;
-
-  changed(change: StoreChange = { kind: "all" }, settingsOnly = false): void {
-    if (!settingsOnly) this.settingsOnly = false;
+  changed(change: StoreChange = { kind: "all" }): void {
     if (this.batchDepth) { this.batchChanged = true; return; }
     for (const listener of this.listeners) listener(change);
     if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
