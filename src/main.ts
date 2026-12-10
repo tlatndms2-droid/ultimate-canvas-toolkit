@@ -119,6 +119,8 @@ export default class UctPlugin extends Plugin {
     this.addCommand({id:'mini-toggle',name:'Mini Palette 열기/닫기',callback:()=>this.mini.toggle()});
     this.addCommand({id:'create-label',name:'선택 카드 라벨 생성',hotkeys:[{modifiers:['Alt'],key:'l'}],checkCallback:(checking)=>{if(!this.canMetadata())return false;if(!checking)this.editLabel();return true;}});
     this.addCommand({id:'create-caption',name:'선택 카드 아래 캡션 생성',hotkeys:[{modifiers:['Alt'],key:'c'}],checkCallback:(checking)=>{if(!this.canMetadata())return false;if(!checking)this.editCaption();return true;}});
+    // Closing the window right after an edit would otherwise drop the library save that is still waiting on its timer.
+    this.registerEvent(this.app.workspace.on('quit',(tasks:any)=>tasks.add(()=>this.flushPendingSaves())));
     this.registerEvent(this.app.workspace.on('active-leaf-change',leaf=>{this.canvasRuntime.activate(leaf);this.spaceChanged();}));
     this.registerEvent(this.app.workspace.on('file-open',()=>{this.canvasRuntime.sync();this.spaceChanged();this.scheduleCaptionButtons();}));
     this.registerEvent(this.app.workspace.on('layout-change',()=>{this.canvasRuntime.sync();this.scheduleCaptionButtons();this.spaceChanged();}));
@@ -196,7 +198,9 @@ if(existing||node.getData().canvasPortalRef?.role==='exit')continue;const button
     if(event.key==='Enter'&&!event.altKey&&!event.ctrlKey&&!event.shiftKey&&!event.metaKey){const data=n.getData();if(data.canvasPortalRef?.role==='exit')return;if(data.type==='text'||data.type==='file'&&/\.md$/i.test(data.file)){event.preventDefault();event.stopImmediatePropagation();void this.modules.editor?.editorManager.openNode(view,n);}}
   }
   private reconcileSources(){let changed=false;for(const item of Object.values(this.library.items)){if(item.uctPortal)continue;const path=item.origin?.filePath??item.sourceReferencePath;if(path&&!this.app.vault.getAbstractFileByPath(path)){removeSource(this.library,path);changed=true;}}if(changed)void this.saveLibrary();}
-  async onunload(){this.stopped=true;await this.composition?.close();this.media?.destroy();for(const window of this.previewWindows)window.close();this.previewWindows.clear();await this.placement?.shutdown();this.mini?.destroy();for(const el of document.querySelectorAll('.uct-caption-add,.uct-caption-input'))el.remove();await this.modules.editor?.editorManager?.close();await Promise.allSettled([...this.queues.values()]);}
+  /** Runs a library save still waiting on its timer and waits for every queued write. */
+  async flushPendingSaves(){if(this.palette?.store?.saveTimer!=null)await this.flushPalette();await Promise.allSettled([...this.queues.values()]);}
+  async onunload(){this.stopped=true;await this.flushPendingSaves();await this.composition?.close();this.media?.destroy();for(const window of this.previewWindows)window.close();this.previewWindows.clear();await this.placement?.shutdown();this.mini?.destroy();for(const el of document.querySelectorAll('.uct-caption-add,.uct-caption-input'))el.remove();await this.modules.editor?.editorManager?.close();await Promise.allSettled([...this.queues.values()]);}
 }
 
 class UctSettings extends PluginSettingTab {
