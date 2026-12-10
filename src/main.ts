@@ -40,7 +40,7 @@ export default class UctPlugin extends Plugin {
   // else ever removes it. Clear ones older than a minute so a write in progress is never touched.
   async removeStaleTemps(){const dir=join(this.basePath,this.rootDir);try{for(const name of await fs.readdir(dir)){if(!/^library.json.[0-9a-f-]{36}.tmp$/.test(name))continue;const full=join(dir,name);if(Date.now()-(await fs.stat(full)).mtimeMs>60000)await fs.rm(full,{force:true});}}catch(error){console.warn('UCT: could not clear leftover library temp files',error);}}
   async saveLibrary(){this.libraryRevision++;this.bindLibrary();const before=this.savedLibraryJSON;await this.writeJSON(this.rootDir+'/library.json',this.library);if(before!==this.savedLibraryJSON&&!this.stopped)this.mini?.refresh();}
-  async flushPalette(){const palette=this.palette;if(palette.store.saveTimer!==null)window.clearTimeout(palette.store.saveTimer);palette.store.saveTimer=null;const data=paletteSettings(palette.store.data);await palette.saveData(data);await this.saveLibrary();}
+  async flushPalette(){const palette=this.palette;if(palette.store.saveTimer!==null)window.clearTimeout(palette.store.saveTimer);palette.store.saveTimer=null;const settingsOnly=palette.store.settingsOnly;palette.store.settingsOnly=true;const data=paletteSettings(palette.store.data);await palette.saveData(data);if(!settingsOnly)await this.saveLibrary();}
   bindLibrary(){if(this.palette){this.palette.store.data.items=this.library.items;this.palette.store.data.pendingItemIds=Object.values(this.library.items).filter(i=>i.folderId===null).map(i=>i.id);}}
   session(view?:any):any{return this.canvasRuntime.session(view);}
   canvasView():any {return this.canvasRuntime.current();}
