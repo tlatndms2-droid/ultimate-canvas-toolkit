@@ -3,7 +3,6 @@
 
 export interface Box {x:number;y:number;width:number;height:number}
 export interface NodeData extends Box {id:string;type:string;text?:string;file?:string;url?:string;label?:string;[key:string]:any}
-export interface EdgeData {id:string;fromNode:string;toNode:string;[key:string]:any}
 
 export function bounds(nodes:Box[]):Box {
   const x=Math.min(...nodes.map(n=>n.x)),y=Math.min(...nodes.map(n=>n.y));
@@ -18,21 +17,6 @@ export function groupBox(nodes:Box[],padding:number):Box {
 }
 
 /**
- * Split a canvas into the part moved to a new file and what stays.
- * Moved nodes are shifted so the new file starts at (0,0). Edges with both ends inside move with them;
- * edges that crossed the selection are dropped, because their other end no longer exists in either file.
- */
-export function encapsulate(nodes:NodeData[],edges:EdgeData[],ids:Set<string>) {
-  const moved=nodes.filter(n=>ids.has(n.id)),b=bounds(moved);
-  const inner={
-    nodes:moved.map(n=>({...n,x:n.x-b.x,y:n.y-b.y})),
-    edges:edges.filter(e=>ids.has(e.fromNode)&&ids.has(e.toNode)),
-  };
-  const dropped=edges.filter(e=>ids.has(e.fromNode)!==ids.has(e.toNode)).map(e=>e.id);
-  return {inner,box:b,dropped};
-}
-
-/**
  * Canvas Loom's merge order. Its default "yx" goes column by column: x first, then y, treating cards
  * within 10px as the same column. Kept as Loom does it so merged text comes out in the familiar order.
  */
@@ -43,7 +27,7 @@ export function mergeOrder<T extends Box>(nodes:T[]):T[] {
 /** Text cards to merge, in order, and the card that replaces them (first card's place and width). */
 export function mergeCards(nodes:NodeData[]) {
   const sources=mergeOrder(nodes.filter(n=>n.type==='text'&&(n.text??'').trim()));
-  if(sources.length<2)return null;
+  if(!sources.length)return null;
   const first=sources[0];
   return {
     sources,
@@ -71,4 +55,9 @@ export function splitParts(text:string,mode:SplitMode):string[] {
 export function splitPosition(base:Box,i:number,perRow=5,gap=20){
   const col=i%perRow,row=Math.floor(i/perRow);
   return {x:base.x+(base.width+gap)*col,y:base.y+(base.height+gap)*row};
+}
+
+/** Advanced Canvas auto resize: measured content height + 4, at least the canvas minimum, rounded up to the 20px grid. */
+export function autoResizeHeight(measured:number,minHeight:number,grid=20):number {
+  return Math.ceil(Math.max(measured+4,minHeight)/grid)*grid;
 }
