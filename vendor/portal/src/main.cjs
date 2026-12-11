@@ -419,7 +419,12 @@ module.exports = class CanvasPortal extends Plugin {
     });
     replace(c,'cloneData',original=>(data,offset)=>{
       if(!data.canvasPortalTransfer&&data.nodes?.some(n=>M.ref(n))){new Notice('포탈을 복사하려면 Canvas Portal이 켜진 상태에서 다시 복사하세요.');return {nodes:[],edges:[]};}
-      if(!data.canvasPortalTransfer)return original.call(c,data,offset);
+      if(!data.canvasPortalTransfer){
+        // Obsidian replaces the ids in place and keeps the order. UCT copies card font sizes to the new ids.
+        const before=(data.nodes||[]).map(n=>n.id),result=original.call(c,data,offset);
+        this.uctIdsCopied?.(s.path,new Map(before.map((id,i)=>[id,result?.nodes?.[i]?.id]).filter(([from,to])=>to&&to!==from)));
+        return result;
+      }
       try{this.capture(s);const result=M.pasteTransfer(s.root,data,s.current,offset||{x:0,y:0});s.root.canvasPortal=result.root.canvasPortal;this.uctIdsCopied?.(s.path,result.idMap);return {nodes:result.nodes,edges:result.edges};}
       catch(e){this.notifyError(e);return {nodes:[],edges:[]};}
     });
