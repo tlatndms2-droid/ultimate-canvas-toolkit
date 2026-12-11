@@ -136,3 +136,49 @@ body:has(.uct-composition) .menu,body:has(.uct-composition) .suggestion-containe
 .uct-split-option-title{font-size:15px;font-weight:600;color:var(--text-normal);margin-bottom:4px}.uct-split-option-desc{font-size:13px;line-height:1.5;color:var(--text-muted);white-space:normal}
 .uct-split-footer{display:flex;gap:12px;padding-top:20px;border-top:1px solid var(--background-modifier-border);flex-wrap:wrap;align-items:center}
 .uct-split-btn{flex:1;height:auto;padding:12px 16px;border:none;border-radius:6px;font-size:14px;font-weight:500;cursor:pointer;transition:all .2s;background:var(--background-secondary);color:var(--text-muted)}.uct-split-btn:hover{background:var(--background-modifier-hover);color:var(--text-normal)}
+
+/* Card font: the same look as Canvas Card Font 0.1.4 */
+.canvas-node > .ccf-size {
+  position: absolute;
+  left: calc(100% + 6px);
+  bottom: 0;
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  min-width: 52px;
+  min-height: 26px;
+  padding: 2px 7px;
+  border: 1px solid var(--interactive-accent);
+  border-radius: 5px;
+  background: var(--background-primary);
+  color: var(--text-accent);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: ns-resize;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+}
+
+.canvas-node > .ccf-size:hover,
+.canvas-node > .ccf-size.is-dragging {
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+.canvas-node {
+  --ccf-font-base: var(--font-text-size, 16px);
+}
+
+.canvas-node-content.ccf-scaled {
+  --ccf-font-size: calc(var(--ccf-font-base) * var(--ccf-font-scale));
+  --font-text-size: var(--ccf-font-size);
+}
+
+.canvas-node-content.ccf-scaled .markdown-preview-view,
+.canvas-node-content.ccf-scaled .markdown-source-view,
+.canvas-node-content.ccf-scaled .cm-editor {
+  font-size: var(--ccf-font-size);
+}

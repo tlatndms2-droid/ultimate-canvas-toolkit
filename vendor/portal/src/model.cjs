@@ -124,7 +124,7 @@ function clonePortal(data,id,parentId=null,offset={x:320,y:0}) {
   for(const old of ids){const p=root.canvasPortal.portals[portalMap.get(old)];for(const n of p.graph.nodes){const r=ref(n);if(r){const child=root.canvasPortal.portals[r.id];n.text=cardText(child.name,child.displayId);}}}
   const source=space(root,parentId).nodes.find(n=>ref(n)?.id===id&&ref(n)?.role==='entry');if(!source)throw Error('복제할 입장 카드가 없습니다.');
   const top=root.canvasPortal.portals[portalMap.get(id)],entry={...clone(source),id:top.entryId,x:source.x+offset.x,y:source.y+offset.y,text:cardText(top.name,top.displayId),canvasPortalRef:{id:top.id,role:'entry'}};
-  space(root,parentId).nodes.push(entry);validate(root);return {root,portalId:top.id,entryId:entry.id};
+  space(root,parentId).nodes.push(entry);validate(root);return {root,portalId:top.id,entryId:entry.id,nodeMap};
 }
 function restoreItems(root,id) {
   const p=root.canvasPortal.portals[id];if(!p)throw Error('해제할 포탈 정보가 없습니다.');
@@ -142,17 +142,18 @@ function pasteTransfer(data,selection,parentId=null,offset={x:0,y:0}) {
   const root=rootData(data),transfer=selection.canvasPortalTransfer;
   if(!transfer||transfer.version!==1)throw Error('포탈 복사 정보를 읽을 수 없습니다.');
   const temp=rootData({nodes:clone(selection.nodes),edges:clone(selection.edges||[]),canvasPortal:{version:1,canvasId:uid(),portals:{...clone(root.canvasPortal.portals),...clone(transfer.portals)}}});
-  const idMap=new Map(),nodes=[];
+  // copiedIds: every old card id and its new id, inside copied portals too (UCT carries card font sizes over).
+  const idMap=new Map(),copiedIds=new Map(),nodes=[];
   for(const n of selection.nodes){const r=ref(n);if(r?.role==='exit')continue;
     if(r?.role==='entry'){
       const copied=clonePortal(temp,r.id,null,offset);temp.canvasPortal=copied.root.canvasPortal;
-      const entry=copied.root.nodes.find(n=>n.id===copied.entryId);nodes.push(entry);idMap.set(n.id,entry.id);
+      const entry=copied.root.nodes.find(n=>n.id===copied.entryId);nodes.push(entry);idMap.set(n.id,entry.id);for(const [from,to] of copied.nodeMap)copiedIds.set(from,to);
       for(const id of descendants(copied.root,copied.portalId))root.canvasPortal.portals[id]=clone(copied.root.canvasPortal.portals[id]);
       root.canvasPortal.portals[copied.portalId].parentId=parentId;
-    }else{const d={...clone(n),id:uid(),x:n.x+offset.x,y:n.y+offset.y};nodes.push(d);idMap.set(n.id,d.id);}
+    }else{const d={...clone(n),id:uid(),x:n.x+offset.x,y:n.y+offset.y};nodes.push(d);idMap.set(n.id,d.id);copiedIds.set(n.id,d.id);}
   }
   const edges=(selection.edges||[]).filter(e=>idMap.has(e.fromNode)&&idMap.has(e.toNode)).map(e=>({...e,id:uid(),fromNode:idMap.get(e.fromNode),toNode:idMap.get(e.toNode)}));
-  space(root,parentId).nodes.push(...nodes);space(root,parentId).edges.push(...edges);validate(root);return {root,nodes,edges};
+  space(root,parentId).nodes.push(...nodes);space(root,parentId).edges.push(...edges);validate(root);return {root,nodes,edges,idMap:copiedIds};
 }
 
 function validate(root) {
@@ -202,12 +203,12 @@ function movePortals(data,ids,parentId=null,destinationId=null,destinationData=n
   if(!destinationData&&(moving.has(destinationId)||destinationId===parentId))throw Error('자기 자신이나 하위 포탈로는 옮길 수 없습니다.');
   const destination=space(target,destinationId);
   if(!destination||target.canvasPortal.portals[destinationId]?.type==='link')throw Error('올바른 목적지 공간이 아닙니다.');
-  let nodes=clone(entries),edges=[];
+  let nodes=clone(entries),edges=[],idMap=null;
   // Every line outside a moved portal is removed, including lines between selected entries.
   if(destinationData){
     const portals=Object.fromEntries([...moving].map(id=>[id,source.canvasPortal.portals[id]]));
     const copied=pasteTransfer(target,{nodes,edges:[],canvasPortalTransfer:{version:1,portals}},destinationId);
-    Object.assign(target,copied.root);nodes=copied.nodes;
+    Object.assign(target,copied.root);nodes=copied.nodes;idMap=copied.idMap;
   }else{
     for(const id of ids)source.canvasPortal.portals[id].parentId=destinationId;
     destination.nodes.push(...nodes);
@@ -218,7 +219,7 @@ function movePortals(data,ids,parentId=null,destinationId=null,destinationData=n
   const sourceIds=new Set(entries.map(n=>n.id)),parent=space(source,parentId);
   parent.nodes=parent.nodes.filter(n=>!sourceIds.has(n.id));parent.edges=parent.edges.filter(e=>!sourceIds.has(e.fromNode)&&!sourceIds.has(e.toNode));
   if(destinationData)for(const id of moving)delete source.canvasPortal.portals[id];
-  validate(source);validate(target);return {root:source,target,nodes,edges};
+  validate(source);validate(target);return {root:source,target,nodes,edges,idMap};
 }
 // Equality of two JSON-shaped values (as produced by clone). Stops at the first difference.
 const same = (a, b) => { if (a === b) return true; if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false; if (Array.isArray(a)) { if (!Array.isArray(b) || a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (!same(a[i], b[i])) return false; return true; } if (Array.isArray(b)) return false; const ka = Object.keys(a), kb = Object.keys(b); if (ka.length !== kb.length) return false; for (let i = 0; i < ka.length; i++) if (ka[i] !== kb[i] || !same(a[ka[i]], b[ka[i]])) return false; return true; };

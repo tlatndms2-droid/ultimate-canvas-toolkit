@@ -11,6 +11,7 @@ import {collectSelection} from './snapshot';
 import {collectNeedsChoice,showCollectChoice,type CollectMode} from './collect-choice';
 import {MiniPlacement} from './placement';
 import {registerCardTools} from './card-tools';
+import {registerCardFont} from './card-font';
 import {CompositionMode} from './composition';
 import {MediaPreview} from './media';
 import {CanvasRuntime} from './canvas-runtime';
@@ -26,7 +27,7 @@ const {MetadataEditorModal}=require('../vendor/palette/src/ui/modal');
 
 export default class UctPlugin extends Plugin {
   canvasRuntime!:CanvasRuntime;
-  composition!:CompositionMode;media!:MediaPreview;
+  composition!:CompositionMode;media!:MediaPreview;cardFont!:ReturnType<typeof registerCardFont>;
   previewWindows=new Set<{close:()=>void}>();modules:Record<string,any>={};tabs:{name:string;tab:any}[]=[];library:LibraryData=emptyLibrary();metadataEditor!:MetadataEditor;mini!:UctMini;placement!:MiniPlacement;private queues=new Map<string,Promise<void>>();private savedLibraryJSON?:string;private stopped=false;private lastSpace='';private legacyPalette:any;
   get palette():any{return this.modules.palette;}
   get portal():any{return this.modules.portal;}
@@ -116,6 +117,7 @@ export default class UctPlugin extends Plugin {
     this.enrichOutliner();
     this.addSettingTab(new UctSettings(this.app,this));
     registerCardTools(this);
+    this.cardFont=registerCardFont(this);
     this.addCommand({id:'mini-toggle',name:'Mini Palette 열기/닫기',callback:()=>this.mini.toggle()});
     this.addCommand({id:'create-label',name:'선택 카드 라벨 생성',hotkeys:[{modifiers:['Alt'],key:'l'}],checkCallback:(checking)=>{if(!this.canMetadata())return false;if(!checking)this.editLabel();return true;}});
     this.addCommand({id:'create-caption',name:'선택 카드 아래 캡션 생성',hotkeys:[{modifiers:['Alt'],key:'c'}],checkCallback:(checking)=>{if(!this.canMetadata())return false;if(!checking)this.editCaption();return true;}});

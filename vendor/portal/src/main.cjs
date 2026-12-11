@@ -420,7 +420,7 @@ module.exports = class CanvasPortal extends Plugin {
     replace(c,'cloneData',original=>(data,offset)=>{
       if(!data.canvasPortalTransfer&&data.nodes?.some(n=>M.ref(n))){new Notice('포탈을 복사하려면 Canvas Portal이 켜진 상태에서 다시 복사하세요.');return {nodes:[],edges:[]};}
       if(!data.canvasPortalTransfer)return original.call(c,data,offset);
-      try{this.capture(s);const result=M.pasteTransfer(s.root,data,s.current,offset||{x:0,y:0});s.root.canvasPortal=result.root.canvasPortal;return {nodes:result.nodes,edges:result.edges};}
+      try{this.capture(s);const result=M.pasteTransfer(s.root,data,s.current,offset||{x:0,y:0});s.root.canvasPortal=result.root.canvasPortal;this.uctIdsCopied?.(s.path,result.idMap);return {nodes:result.nodes,edges:result.edges};}
       catch(e){this.notifyError(e);return {nodes:[],edges:[]};}
     });
     replace(c,'pushHistory',original=>data=>{
@@ -782,7 +782,7 @@ module.exports = class CanvasPortal extends Plugin {
   }
   async copyPortal(s,id){
     if(s.busy||s.preview)return;s.busy=true;
-    try{this.flushEditors(s);this.capture(s);const result=M.clonePortal(s.root,id,s.current);await this.commitRoot(s,result.root,[result.entryId]);new Notice('독립 포탈을 복제했습니다.');}
+    try{this.flushEditors(s);this.capture(s);const result=M.clonePortal(s.root,id,s.current);this.uctIdsCopied?.(s.path,result.nodeMap);await this.commitRoot(s,result.root,[result.entryId]);new Notice('독립 포탈을 복제했습니다.');}
     catch(e){this.notifyError(e);}finally{s.busy=false;}
   }
   askDelete(s,ids,ordinary=[]){
@@ -833,6 +833,7 @@ module.exports = class CanvasPortal extends Plugin {
       const text=await this.app.vault.read(file),target=M.rootData(JSON.parse(text));
       result=M.movePortals(s.root,ids,s.current,null,target);
       external={file,before:text,after:JSON.stringify(result.target,null,'\t')};
+      this.uctIdsCopied?.(file.path,result.idMap);
     }else result=M.movePortals(s.root,ids,s.current,destinationId);
     await this.commitMove(s,result.root,external);
   }
