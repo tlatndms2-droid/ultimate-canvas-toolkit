@@ -9,6 +9,9 @@ const ENCAPSULATED_FILE_NODE_SIZE={width:300,height:300}; // Advanced Canvas
 const LOOM_DELIMITER='---'; // Loom canvasCardDelimiter
 const AUTO_HEIGHT_BUTTON_CLASS='canvas-loom-auto-height-toolbar-button';
 const AUTO_RESIZE_BUTTON_ID='auto-resize-height';
+const CARD_TOOLS_SECTION='uct-card-tools'; // groups these items in the right-click menu, with separators around them
+// Same order as vendor/outliner/src/main.ts uctSections: before Obsidian's default and "delete" groups.
+const placeUctSections=(menu:Menu)=>(menu as any).addSections?.(['uct-outliner','uct-presentation',CARD_TOOLS_SECTION]);
 const EDITING_CONFLICT='Exit card editing before modifying the Canvas';
 
 interface Host extends Plugin {canvasView():any}
@@ -212,10 +215,14 @@ function autoHeightButton(canvas:any){
 
 function decorateToolbar(host:Host,canvas:any){
   const menuEl:HTMLElement|undefined=canvas?.menu?.menuEl;if(!(menuEl instanceof HTMLElement))return;
-  menuEl.querySelector(`#${AUTO_RESIZE_BUTTON_ID}`)?.remove();menuEl.querySelector(`.${AUTO_HEIGHT_BUTTON_CLASS}`)?.remove();
+  // Redraw the buttons where they already were, as Advanced Canvas replaces its button in place.
+  // Appending would push them behind buttons other modules added after them (Mini Palette).
+  const oldResize=menuEl.querySelector(`#${AUTO_RESIZE_BUTTON_ID}`),oldHeight=menuEl.querySelector(`.${AUTO_HEIGHT_BUTTON_CLASS}`);
+  const anchor=(oldHeight??oldResize)?.nextSibling??null;
+  oldResize?.remove();oldHeight?.remove();
   if(!selectionOf(canvas).length)return;
-  const resize=autoResizeButton(host,canvas);if(resize)menuEl.appendChild(resize);
-  const height=autoHeightButton(canvas);if(height)menuEl.appendChild(height);
+  const resize=autoResizeButton(host,canvas);if(resize)menuEl.insertBefore(resize,anchor);
+  const height=autoHeightButton(canvas);if(height)menuEl.insertBefore(height,anchor);
 }
 
 // Obsidian rebuilds the selection toolbar in menu.render(); add the buttons right after it,
@@ -245,12 +252,14 @@ export function registerCardTools(host:Host){
 
   host.registerEvent(workspace.on('canvas:selection-menu' as any,(menu:Menu,canvas:any)=>{
     if(!canvas?.selection?.size)return;
-    menu.addItem(item=>item.setTitle('Quick merge').setIcon('file-plus').onClick(()=>quickMerge(canvas)));
-    menu.addItem(item=>item.setTitle('Encapsulate').setIcon('file-plus').onClick(()=>runEncapsulate(host,canvas)));
+    placeUctSections(menu);
+    menu.addItem(item=>item.setTitle('Quick merge').setIcon('file-plus').setSection(CARD_TOOLS_SECTION).onClick(()=>quickMerge(canvas)));
+    menu.addItem(item=>item.setTitle('Encapsulate').setIcon('file-plus').setSection(CARD_TOOLS_SECTION).onClick(()=>runEncapsulate(host,canvas)));
   }));
   host.registerEvent(workspace.on('canvas:node-menu' as any,(menu:Menu,node:any)=>{
     const text=node?.getData?.()?.text;if(typeof text!=='string'||!text.trim())return;
-    menu.addItem(item=>item.setTitle('Split card...').setIcon('split').onClick(()=>new SplitCardModal(host.app,node).open()));
+    placeUctSections(menu);
+    menu.addItem(item=>item.setTitle('Split card...').setIcon('split').setSection(CARD_TOOLS_SECTION).onClick(()=>new SplitCardModal(host.app,node).open()));
   }));
 
   // Advanced Canvas grows an auto-resize card while its text is typed.
