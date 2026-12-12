@@ -17,10 +17,10 @@ export class MediaPreview {
  }
  private doubleClick(e:MouseEvent){
   const target=e.target as HTMLElement;if(target.closest('.uct-media-preview,.uct-mini,.uct-large-preview,.setting-item,.menu'))return;if(target.closest(EXTERNAL_CARD))return;
-  // Search the whole card only when the press was not on its text. A text card with a picture used to
-  // open the picture on any double-click, so its text could not be edited or word-selected.
-  const direct=target.closest('img,video,audio');const onText=!direct&&target.closest('.markdown-preview-view,.markdown-rendered,.markdown-source-view');
-  const media=(direct??(onText?null:target.closest('.canvas-node,.audio-embed')?.querySelector('img,video,audio'))) as HTMLMediaElement|HTMLImageElement|null;if(!media)return;
+  // A press beside the media (title, border) counts only on image/video/audio file cards. Note and text
+  // cards merely contain pictures, so their title and text keep Obsidian's own double-click.
+  const direct=target.closest('img,video,audio');
+  const media=(direct??target.closest('.canvas-node')?.querySelector('.canvas-node-content.media-embed :is(img,video,audio)')) as HTMLMediaElement|HTMLImageElement|null|undefined;if(!media)return;
   const canvas=media.closest('.canvas-node');const markdown=media.closest('.markdown-preview-view,.markdown-source-view');if(!canvas&&!markdown)return;
   const src=(media as HTMLMediaElement).currentSrc||media.getAttribute('src');if(!src)return;
   const embed=media.closest('[src],[data-src]');let file:TFile|null=null;
