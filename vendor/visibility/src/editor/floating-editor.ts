@@ -3,8 +3,10 @@ import type {CanvasVisibilitySettings,EditableNodeTarget} from '../types';
 import {CanvasAdapter} from '../canvas/canvas-adapter';
 import {NativeMarkdownEditor} from './native-markdown-editor';
 import {fitBounds,resizable} from '../../../../src/resize';
+import {editorLayers} from '../../../../src/editor-layers';
 const MIN_WIDTH=360,MIN_HEIGHT=320;
-let layer=0;
+const LAYER='--cv-editor-layer';
+const layerOf=(overlay:HTMLElement)=>Number(overlay.style.getPropertyValue(LAYER));
 export class FloatingEditor {
  overlayEl!:HTMLElement;panelEl!:HTMLElement;host!:HTMLElement;editor:NativeMarkdownEditor|null=null;
  private abort=new AbortController();private observer?:ResizeObserver;private unresize?:()=>void;
@@ -45,7 +47,11 @@ export class FloatingEditor {
  /** Called only when a move or resize ends, so dragging writes the settings file once. A folded panel keeps its unfolded height. */
  private saveBounds(){const p=this.panelEl;this.settings.editorBounds={x:p.offsetLeft,y:p.offsetTop,width:p.offsetWidth,height:this.folded?this.savedHeight:p.offsetHeight};this.settingsChanged();}
  applyAppearance(){const s=this.settings as any;this.panelEl.style.setProperty('--uct-editor-background',s.editorBackground??'#ffffff');this.panelEl.style.setProperty('--uct-editor-opacity',String(s.editorOpacity??1));}
- activate(){this.overlayEl.style.setProperty('--cv-editor-layer',String(++layer));}
+ activate(){
+  const others=Array.from(this.overlayEl.ownerDocument.querySelectorAll<HTMLElement>('.cv-editor-overlay')).filter(overlay=>overlay!==this.overlayEl).sort((a,b)=>layerOf(b)-layerOf(a));
+  const stack=[this.overlayEl,...others],layers=editorLayers(stack.length);
+  stack.forEach((overlay,i)=>overlay.style.setProperty(LAYER,String(layers[i])));
+ }
  private schedule(){if(this.closed||this.composing)return;const win=this.host.ownerDocument.defaultView!;win.clearTimeout(this.timer);this.timer=win.setTimeout(()=>void this.flush().catch(()=>{}),350);}
  async flush(){
   this.host.ownerDocument.defaultView!.clearTimeout(this.timer);
