@@ -8,6 +8,7 @@ import {openItemPreview} from './item-preview';
 import {MiniBackup} from './backup';
 import {openSourceRelink} from './source-relink';
 import {undoNotice} from './undo-notice';
+import {drawMiniHelp} from './mini-help';
 import {editNameInPlace} from './name-input';
 import {openFolderLook,paintFolderIcon} from './folder-look';
 import {GROUP_MODES,layoutItems,type GroupMode,type ItemGroup,type ItemLayout} from './item-groups';
@@ -37,7 +38,7 @@ export class UctMini {
   }
   mount(){if(this.root.library.ui.open)this.render();}
   open(){if(!this.root.canvasView()){new Notice('Canvas를 먼저 열어 주세요.');return;}this.root.library.ui.open=true;this.render();void this.root.saveLibraryView();}
-  close(){this.root.placement?.cancelPreparation();this.root.library.ui.open=false;this.pinned=false;this.deferredRefresh=false;this.endNameEdit?.(true);this.clear();if(this.saveWaiting)void this.flushSave();else void this.root.saveLibraryView();}
+  close(){this.root.placement?.cancelPreparation();this.root.library.ui.open=false;this.pinned=false;this.helpOpen=false;this.deferredRefresh=false;this.endNameEdit?.(true);this.clear();if(this.saveWaiting)void this.flushSave();else void this.root.saveLibraryView();}
   toggle(){if(this.root.library.ui.open)this.close();else this.open();}
   private thumbnails?:ThumbnailCache;
   destroy(){this.endNameEdit?.(true);void this.flushSave();this.clear();void this.thumbnails?.dispose();this.thumbnails=undefined;}
@@ -256,8 +257,8 @@ export class UctMini {
     const area=main.createDiv({cls:'uct-item-area'}),generation=this.generation;
     area.oncontextmenu=e=>{if((e.target as HTMLElement).closest('.uct-item,.uct-tile,.uct-section'))return;const inside=this.root.library.folders.some(f=>f.id===this.view);this.newFolderMenu(e,inside?'여기에 새 폴더 만들기':'새 폴더 만들기',inside?this.view:null);};
     this.observer=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting){this.observer?.unobserve(entry.target);const host=entry.target as HTMLElement;const item=this.root.library.items[host.dataset.itemId??''];if(item)void this.preview(host,item,true,generation);}}, {root:area,rootMargin:'200px'});
-    this.drawSidebar();this.drawHeading();this.drawItems();this.renderDetail();this.layoutPanels();
-    panel.onkeydown=e=>{if((e.target as HTMLElement).closest('input,textarea,select'))return;if(e.key==='Escape'){e.stopPropagation();if(!this.menuOpen)this.close();}if(e.key==='Delete')this.deleteSelected();};
+    this.drawSidebar();this.drawHeading();this.drawItems();this.renderDetail();this.layoutPanels();this.showHelp(this.helpOpen);
+    panel.onkeydown=e=>{if((e.target as HTMLElement).closest('input,textarea,select'))return;if(e.key==='Escape'){e.stopPropagation();if(this.menuOpen)return;if(this.helpOpen)this.showHelp(false);else this.close();}if(e.key==='Delete')this.deleteSelected();};
     this.resizeEdges(panel);
     if(savedQueryFocus){search.focus();search.setSelectionRange(search.value.length,search.value.length);}area.scrollTop=scroll;sidebar.scrollTop=storageScroll;
     this.mirroredPlacement=false;this.markRendered();
@@ -309,6 +310,7 @@ export class UctMini {
   /** Shows another folder, opened in the list: the list, the cards and the details change, the rest of the window stays. */
   private openView(view:string){
     const current=this.renderIsCurrent(),before=this.collapsed.size;this.expandTo(view,true);if(this.collapsed.size!==before)this.saveSoon(TOGGLE_SAVE_DELAY);
+    if(this.helpOpen)this.showHelp(false);
     this.view=view;this.selected=[];this.focus=null;this.anchor=null;
     this.redraw();this.panel!.querySelector<HTMLElement>('.uct-item-area')!.scrollTop=0;if(current)this.renderedShell=this.renderShell();
   }
@@ -339,8 +341,9 @@ export class UctMini {
   }
   private buildToolbar(main:HTMLElement){
     const ui=this.root.library.ui,bar=main.createDiv({cls:'uct-main-toolbar'});const titleGroup=bar.createDiv({cls:'uct-collect-heading'});const toggle=this.button(titleGroup,'',()=>{this.showStorage(!ui.left);void this.root.saveLibraryView();},'uct-storage-toggle');toggle.title=ui.left?'보관함 접기':'보관함 펼치기';toggle.setAttribute('aria-label',toggle.title);setIcon(toggle,'panel-left');titleGroup.createDiv({cls:'uct-view-heading'});
-    const actions=bar.createDiv({cls:'uct-toolbar-actions'});const search=actions.createEl('input',{attr:{type:'search',placeholder:'자료 검색','aria-label':'Mini 자료 검색'},value:this.query});search.oninput=()=>{window.clearTimeout(this.searchTimer);this.searchTimer=window.setTimeout(()=>this.setSearchQuery(search.value),120);};const scope=actions.createDiv({cls:'uct-scope-toggle',attr:{role:'group','aria-label':'검색 범위'}});for(const [everywhere,label] of [[false,'현재 목록'],[true,'전체']] as const)this.button(scope,label,()=>{if(this.global===everywhere)return;this.query=search.value;this.global=everywhere;this.render();},this.global===everywhere?'is-active':'').setAttribute('aria-pressed',String(this.global===everywhere));for(const [mode,icon,label]of [['grid','layout-grid','카드 보기'],['list','list','목록 보기']] as const){const b=this.button(actions,'',()=>this.setViewMode(mode),'uct-view-toggle'+(ui.mode===mode?' is-active':''));b.setAttribute('aria-label',label);b.setAttribute('aria-pressed',String(ui.mode===mode));b.title=label;setIcon(b,icon);}
+    const actions=bar.createDiv({cls:'uct-toolbar-actions'});const search=actions.createEl('input',{attr:{type:'search',placeholder:'자료 검색','aria-label':'Mini 자료 검색'},value:this.query});search.oninput=()=>{if(this.helpOpen)this.showHelp(false);window.clearTimeout(this.searchTimer);this.searchTimer=window.setTimeout(()=>this.setSearchQuery(search.value),120);};const scope=actions.createDiv({cls:'uct-scope-toggle',attr:{role:'group','aria-label':'검색 범위'}});for(const [everywhere,label] of [[false,'현재 목록'],[true,'전체']] as const)this.button(scope,label,()=>{if(this.global===everywhere)return;this.query=search.value;this.global=everywhere;this.render();},this.global===everywhere?'is-active':'').setAttribute('aria-pressed',String(this.global===everywhere));for(const [mode,icon,label]of [['grid','layout-grid','카드 보기'],['list','list','목록 보기']] as const){const b=this.button(actions,'',()=>this.setViewMode(mode),'uct-view-toggle'+(ui.mode===mode?' is-active':''));b.setAttribute('aria-label',label);b.setAttribute('aria-pressed',String(ui.mode===mode));b.title=label;setIcon(b,icon);}
     setIcon(this.button(actions,'',()=>this.setPinned(!this.pinned),'uct-pin-toggle'),'pin');this.showPinButton();
+    setIcon(this.button(actions,'',()=>this.showHelp(!this.helpOpen),'uct-help-toggle'),'circle-help');
     return search;
   }
   private buildSubbar(main:HTMLElement){
@@ -351,6 +354,13 @@ export class UctMini {
   /** While pinned, the items on the right stay and the folder list is only for opening, closing and dropping into folders. */
   private pinned=false;
   private setPinned(on:boolean){this.pinned=on;this.showPinButton();this.drawSidebar();this.drawHeading();}
+  private helpOpen=false;
+  /** The guide takes the place of the items, which stay as they are underneath. */
+  private showHelp(open:boolean){
+    this.helpOpen=open;const main=this.panel?.querySelector<HTMLElement>('.uct-main');if(!main)return;
+    main.toggleClass('is-help',open);main.querySelector('.uct-help')?.remove();if(open)drawMiniHelp(main);
+    const button=main.querySelector<HTMLElement>('.uct-help-toggle')!;button.toggleClass('is-active',open);button.setAttribute('aria-pressed',String(open));button.setAttribute('aria-label',open?'사용법 닫기':'사용법');
+  }
   private showPinButton(){
     const button=this.panel?.querySelector<HTMLElement>('.uct-pin-toggle');if(!button)return;
     button.toggleClass('is-active',this.pinned);button.setAttribute('aria-pressed',String(this.pinned));button.setAttribute('aria-label',this.pinned?'화면 고정 풀기':'보고 있는 화면 고정');
