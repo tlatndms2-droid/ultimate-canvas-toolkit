@@ -1,6 +1,6 @@
 import {canInsertFile} from './file-insert-data';
 import {MediaKind,mediaExtensions,mediaTitles,PdfPreviews} from './media-previews';
-import {creationGroup,creationGroups} from './image-date-groups';
+import {compareByDate,creationGroup,creationGroups} from './image-date-groups';
 import {App,Modal,Setting,TFile,FuzzySuggestModal} from 'obsidian';
 type Kind='md'|'canvas'|MediaKind;
 const kinds:Kind[]=['md','canvas','image','pdf','video','audio'],labels=['Markdown','Canvas','Image','PDF','Video','Audio'];
@@ -38,7 +38,7 @@ class MediaPicker extends Modal{
  private stopThumbnails(){this.observer?.disconnect();this.observer=null;this.pdf?.dispose();this.pdf=null;for(const video of this.list?.querySelectorAll('video')||[]){video.pause();video.removeAttribute('src');video.load();}}
  private render(){
   this.stopThumbnails();const selected=this.matches[this.index]?.path,query=this.search.value.trim().toLocaleLowerCase();const field=this.sort.startsWith('ctime')?'ctime':'mtime',sign=this.sort.endsWith('asc')?1:-1,now=new Date();
-  this.matches=this.files.filter(f=>f.path.toLocaleLowerCase().includes(query)).sort((a,b)=>creationGroup(a.stat.ctime,now)-creationGroup(b.stat.ctime,now)||sign*(a.stat[field]-b.stat[field])||a.path.localeCompare(b.path));this.index=Math.max(0,this.matches.findIndex(f=>f.path===selected));this.list.empty();
+  this.matches=this.files.filter(f=>f.path.toLocaleLowerCase().includes(query)).sort((a,b)=>compareByDate(a,b,field,sign,now));this.index=Math.max(0,this.matches.findIndex(f=>f.path===selected));this.list.empty();
   if(!this.matches.length){this.list.createDiv({text:'표시할 파일이 없습니다.'});return;}
   this.pdf=new PdfPreviews(this.app);const jobs=new Map<Element,()=>void>();
   this.observer=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting){this.observer?.unobserve(entry.target);jobs.get(entry.target)?.();jobs.delete(entry.target);}},{root:this.list,rootMargin:'100px'});
