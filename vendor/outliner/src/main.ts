@@ -1,3 +1,4 @@
+import {onEveryWindow} from '../../../src/every-window';
 import {hasHiddenContent,outlinerSnapshot,ownSnapshot} from './snapshot';
 import {nodeFormats,nodeFormat,matchesFilter,type OutlinerFilter} from './filter';
 import {Plugin,ItemView,WorkspaceLeaf,Menu,Modal,Setting,PluginSettingTab,TFile,Notice,setIcon,normalizePath} from 'obsidian';
@@ -78,7 +79,7 @@ export default class CanvasOutliner extends Plugin {
  this.addCommand({id:'register-selection',name:'Turn into an Outliner Item',checkCallback:checking=>{if(!this.adapter.canvas)return false;if(!checking)this.registerSelected();return true}});
  this.addCommand({id:'unregister-selection',name:'Remove from Outliner',callback:()=>this.removeSelected()});
  this.addCommand({id:'make-collection',name:'Make Collection',callback:async()=>{await this.openSidebar();this.makeCollection(null);}});
- this.registerDomEvent(window,'keydown',e=>this.shortcutKey(e),true);
+ onEveryWindow(this,win=>this.registerDomEvent(win,'keydown',e=>this.shortcutKey(e),true));
  this.addCommand({id:'canvas-search',name:'Canvas Search 열기',callback:()=>this.openCanvasSearch()});
  this.addRibbonIcon('search','Canvas Search',()=>this.openCanvasSearch());
  this.addCommand({id:'undo',name:'Outliner Undo',hotkeys:[{modifiers:['Mod'],key:'z'}],checkCallback:checking=>{if(!this.outlinerFocused())return false;if(!checking)this.undo();return true}});

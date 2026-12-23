@@ -3,6 +3,7 @@ const M = require("./model.cjs");
 const B = require("./backup.cjs");
 const S = require("./safety.cjs");
 const Z = require("./serialize.cjs");
+const {onEveryWindow}=require('../../../src/every-window.ts');
 const {writeAddition}=require('./addition-save.cjs');
 const historyGraph = data => ({...M.graph(data), ...(data.cpLifecycle?{cpLifecycle:data.cpLifecycle}:{})});
 const canonical = value => JSON.stringify(value,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
@@ -135,8 +136,9 @@ module.exports = class CanvasPortal extends Plugin {
       if (!hotkeys.some(h => this.matchesKey(e, h))) return;
       e.preventDefault(); e.stopImmediatePropagation(); this.navigate(s, action, e);
     };
-    window.addEventListener('keydown', this.keyHandler, true);
-    this.register(() => window.removeEventListener('keydown', this.keyHandler, true));
+    // Capture at the window so native node editing never consumes Ctrl+doubleclick.
+    const double=e=>[...this.sessions.values()].find(s=>s.c.wrapperEl.contains(e.target))?.double(e);
+    onEveryWindow(this,win=>{this.registerDomEvent(win,'keydown',this.keyHandler,true);this.registerDomEvent(win,'dblclick',double,true);});
     this.app.workspace.onLayoutReady(() => this.discover());
     this.registerInterval(window.setInterval(() => this.discover(), 1000));
     this.registerInterval(window.setInterval(()=>this.maybeAutoBackup(),10000));
@@ -512,9 +514,6 @@ module.exports = class CanvasPortal extends Plugin {
       if (!r || !this.portal(s,r.id)) return;
       e.preventDefault(); e.stopImmediatePropagation(); this.transition(s, r);
     };
-    // Capture at the window so native node editing never consumes Ctrl+doubleclick.
-    s.doubleWindow = e => { if (c.wrapperEl.contains(e.target)) s.double(e); };
-    window.addEventListener('dblclick', s.doubleWindow, true);
     s.observer = new MutationObserver(() => this.queue(s));
     // Portal child replacement is handled by its render hook. Ordinary Markdown
     // and toolbar mutations do not require revisiting every card in the Canvas.
@@ -979,7 +978,7 @@ module.exports = class CanvasPortal extends Plugin {
     s.deleteModal?.close();
     this.cancelPreview(s);s.pathBar?.remove();s.pathBar=null;
     if (s.frame != null) cancelAnimationFrame(s.frame);
-    s.observer?.disconnect(); window.removeEventListener('dblclick', s.doubleWindow, true);
+    s.observer?.disconnect();
     if (!closed) try {
       this.capture(s);
       if (s.current) { this.rememberHistory(s); s.current = null; this.show(s, s.root); }
