@@ -1,34 +1,6 @@
 import { App, Modal } from "obsidian";
 import type CanvasPalettePlugin from "../main";
-import type { PaletteItem, PaletteMetadata } from "../core/types";
-import { createLabelColorPicker } from "./label-color-picker";
-
-export class MetadataEditorModal extends Modal {
-  constructor(app: App, private readonly plugin: CanvasPalettePlugin, private readonly initial: Pick<PaletteMetadata, "tags" | "label" | "labelColor" | "caption">, private readonly onSave: (metadata: Pick<PaletteMetadata, "tags" | "label" | "labelColor" | "caption">) => void, private readonly fileRename?: { name: string; rename: (name: string) => Promise<boolean> }) { super(app); }
-  onOpen(): void {
-    this.contentEl.addClass("canvas-palette", "cp-metadata-editor");
-    this.contentEl.createEl("h2", { text: "Palette metadata" });
-    const fileName = this.fileRename ? this.contentEl.createEl("input", { value: this.fileRename.name, attr: { type: "text", placeholder: "File name", "aria-label": "File name" } }) : null;
-    if (fileName) fileName.insertAdjacentElement("beforebegin", this.contentEl.createEl("label", { text: "File name" }));
-
-    const tags = document.createElement("input");
-    this.contentEl.createEl("label", { text: "Label" });
-    const label = this.contentEl.createEl("input", { value: this.initial.label, attr: { placeholder: "e.g. In progress" } });
-    this.contentEl.createEl("label", { text: "Label color" });
-    const labelColor = createLabelColorPicker(this.contentEl, this.initial.labelColor, this.plugin.store.data.settings.labelColorPresets, (color) => this.plugin.store.addLabelColorPreset(color));
-    this.contentEl.createEl("label", { text: "Caption" });
-    const caption = this.contentEl.createEl("textarea", { text: this.initial.caption, attr: { placeholder: "Short description" } });
-    const actions = this.contentEl.createDiv({ cls: "cp-modal-actions" });
-    actions.createEl("button", { text: "Cancel" }).addEventListener("click", () => this.close());
-    actions.createEl("button", { text: "Save", cls: "mod-cta" }).addEventListener("click", async () => {
-      const labelValue = label.value.trim();
-      if (fileName && this.fileRename && fileName.value.trim() !== this.fileRename.name && !await this.fileRename.rename(fileName.value)) return;
-      this.onSave({ tags: [...new Set(tags.value.split(",").map((tag) => tag.trim().replace(/^#/, "")).filter(Boolean))], label: labelValue, labelColor: labelValue ? labelColor.value : "", caption: caption.value.trim() });
-      this.close();
-    });
-  }
-  onClose(): void { this.contentEl.empty(); }
-}
+import type { PaletteItem } from "../core/types";
 
 export class TextPromptModal extends Modal {
   private value: string;
@@ -68,77 +40,12 @@ export class TagLabelModal extends Modal {
     const items = this.itemIds.map((id) => this.plugin.store.data.items[id]).filter((item): item is PaletteItem => Boolean(item));
     if (items.length === 0) { this.close(); return; }
     const workspaceItems = this.plugin.store.itemsForWorkspace(this.plugin.store.data.uiState.activeWorkspaceId);
-    const knownTags = [...new Set([...workspaceItems.flatMap((item) => item.tags), ...items.flatMap((item) => item.tags)])].sort((a, b) => a.localeCompare(b));
     const knownLabels = [...new Set([...workspaceItems.map((item) => item.label), ...items.map((item) => item.label)].filter(Boolean))].sort((a, b) => a.localeCompare(b));
     const labelColors = new Map<string, string>();
     for (const item of [...workspaceItems, ...items]) if (item.label && item.labelColor && !labelColors.has(item.label)) labelColors.set(item.label, item.labelColor);
     this.modalEl.addClass("cp-tag-label-shell");
     this.contentEl.addClass("canvas-palette", "cp-tag-label-modal");
     this.contentEl.createEl("h2", { text: items.length === 1 ? "라벨 · 캡션" : `라벨 · 캡션 · ${items.length}개` });
-    const tagSection = this.contentEl.createDiv({ cls: "cp-metadata-picker-section" });
-    const tagHeading = tagSection.createDiv({ cls: "cp-metadata-picker-heading" });
-    tagHeading.createEl("h3", { text: "Tags" });
-    const tagCount = tagHeading.createSpan({ cls: "cp-metadata-picker-count" });
-    const tagPicker = tagSection.createDiv({ cls: "cp-metadata-picker" });
-    const tagSummary = tagPicker.createEl("button", { cls: "cp-metadata-picker-summary", attr: { type: "button", "aria-haspopup": "listbox", "aria-expanded": "false" } });
-    const tagPanel = tagPicker.createDiv({ cls: "cp-metadata-picker-panel" });
-    tagPanel.hidden = true;
-    const tagSearch = tagPanel.createEl("input", { cls: "cp-metadata-picker-search", attr: { type: "search", placeholder: "Search tags", "aria-label": "Search tags" } });
-    const tagStates = new Map<string, "all" | "mixed" | "none">();
-    const touchedTags = new Set<string>();
-    for (const tag of knownTags) {
-      const count = items.filter((item) => item.tags.includes(tag)).length;
-      tagStates.set(tag, count === items.length ? "all" : count > 0 ? "mixed" : "none");
-    }
-    const tagListHost = tagPanel.createDiv({ cls: "cp-metadata-picker-list" });
-    const updateTagSummary = (): void => {
-      const selected = knownTags.filter((tag) => tagStates.get(tag) !== "none");
-      tagCount.setText(`Selected ${selected.length} / Total ${knownTags.length}`);
-      tagSummary.empty();
-      const visible = selected.slice(0, 2);
-      for (const tag of visible) tagSummary.createSpan({ cls: "cp-metadata-picker-chip", text: `#${tag}` });
-      if (selected.length > visible.length) tagSummary.createSpan({ cls: "cp-metadata-picker-more", text: `+${selected.length - visible.length}` });
-      if (selected.length === 0) tagSummary.createSpan({ cls: "cp-metadata-picker-placeholder", text: "Select tags" });
-      tagSummary.createSpan({ cls: "cp-metadata-picker-chevron", text: "⌄" });
-    };
-    const renderTags = this.virtualList<string>(tagListHost, (tag) => {
-      const row = createDiv({ cls: "cp-metadata-picker-row" });
-      row.setAttribute("role", "option");
-      row.tabIndex = 0;
-      const checkbox = row.createEl("input", { attr: { type: "checkbox", tabindex: "-1" } });
-      const state = tagStates.get(tag) ?? "none";
-      checkbox.checked = state === "all";
-      checkbox.indeterminate = state === "mixed";
-      row.createSpan({ text: `#${tag}` });
-      const toggleTag = (): void => {
-        tagStates.set(tag, state === "all" ? "none" : "all");
-        touchedTags.add(tag);
-        updateTagSummary();
-        filterTags();
-      };
-      row.addEventListener("click", toggleTag);
-      row.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggleTag(); } });
-      return row;
-    });
-    const filterTags = (): void => {
-      const query = tagSearch.value.trim().toLocaleLowerCase();
-      renderTags(knownTags.filter((tag) => !query || tag.toLocaleLowerCase().includes(query)));
-    };
-    tagSearch.addEventListener("input", filterTags);
-    const newTagRow = tagPanel.createDiv({ cls: "cp-metadata-picker-create" });
-    const newTag = newTagRow.createEl("input", { attr: { placeholder: "New tag", "aria-label": "New tag" } });
-    const addTag = newTagRow.createEl("button", { text: "Add", attr: { type: "button" } });
-    const createTag = (): void => {
-      const tag = newTag.value.trim().replace(/^#/, "");
-      if (!tag) return;
-      if (!tagStates.has(tag)) { knownTags.push(tag); knownTags.sort((a, b) => a.localeCompare(b)); }
-      tagStates.set(tag, "all"); touchedTags.add(tag); newTag.value = ""; tagSearch.value = "";
-      updateTagSummary(); filterTags(); tagSection.remove();
-    };
-    addTag.addEventListener("click", createTag);
-    newTag.addEventListener("keydown", (event) => { if (event.key === "Enter") { event.preventDefault(); createTag(); } });
-    updateTagSummary(); filterTags(); tagSection.remove();
-
     const labelSection = this.contentEl.createDiv({ cls: "cp-metadata-picker-section" });
     labelSection.createEl("h3", { text: "라벨" });
     const currentLabels = new Set(items.map((item) => item.label));
@@ -205,17 +112,13 @@ export class TagLabelModal extends Modal {
     updateLabelSummary(); filterLabels();
 
     const closePanel = (panel: HTMLElement, summary: HTMLButtonElement): void => { panel.hidden = true; summary.setAttribute("aria-expanded", "false"); };
-    const togglePanel = (panel: HTMLElement, summary: HTMLButtonElement, otherPanel: HTMLElement, otherSummary: HTMLButtonElement, search: HTMLInputElement): void => {
-      const opening = panel.hidden;
-      closePanel(otherPanel, otherSummary);
-      panel.hidden = !opening; summary.setAttribute("aria-expanded", opening ? "true" : "false");
-      if (opening) { search.focus(); search.select(); }
-    };
-    tagSummary.addEventListener("click", () => togglePanel(tagPanel, tagSummary, labelPanel, labelSummary, tagSearch));
-    labelSummary.addEventListener("click", () => togglePanel(labelPanel, labelSummary, tagPanel, tagSummary, labelSearch));
+    labelSummary.addEventListener("click", () => {
+      const opening = labelPanel.hidden;
+      labelPanel.hidden = !opening; labelSummary.setAttribute("aria-expanded", String(opening));
+      if (opening) { labelSearch.focus(); labelSearch.select(); }
+    });
     this.outsideClick = (event) => {
       const target = event.target as Node | null;
-      if (target && !tagPicker.contains(target)) closePanel(tagPanel, tagSummary);
       if (target && !labelPicker.contains(target)) closePanel(labelPanel, labelSummary);
     };
     document.addEventListener("pointerdown", this.outsideClick);
@@ -233,14 +136,10 @@ export class TagLabelModal extends Modal {
     actions.createEl("button", { text: "취소" }).addEventListener("click", () => this.close());
     actions.createEl("button", { text: "적용", cls: "mod-cta" }).addEventListener("click", () => {
       for (const item of items) {
-        const tags = new Set(item.tags);
-        for (const tag of touchedTags) {
-          if (tagStates.get(tag) === "all") tags.add(tag); else tags.delete(tag);
-        }
         const label = selectedLabel === "__keep__" ? item.label : selectedLabel;
         const labelChanged = labelTouched && selectedLabel !== "__keep__";
         const labelColorValue = !label ? "" : colorTouched || labelChanged ? labelColor.value : item.labelColor ?? "";
-        this.plugin.store.updateItem(item.id, { displayTitle: item.displayTitle, tags: [...tags], label, labelColor: labelColorValue, caption: captionTouched || sharedCaptions.size === 1 ? caption.value.trim() : item.caption, ...(item.type === "card" ? { content: item.content ?? "" } : {}) });
+        this.plugin.store.updateItem(item.id, { displayTitle: item.displayTitle, tags: item.tags, label, labelColor: labelColorValue, caption: captionTouched || sharedCaptions.size === 1 ? caption.value.trim() : item.caption, ...(item.type === "card" ? { content: item.content ?? "" } : {}) });
       }
       this.close();
     });

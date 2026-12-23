@@ -59,7 +59,7 @@ export class CanvasCaptionControl {
       this.plugin.store.setCanvasCaptionFontSize(value);
       this.valueLabel?.setText(`${value}px`);
     });
-    popover.createDiv({ cls: "cp-canvas-caption-control__help", text: "모든 Canvas Item 캡션에 적용됩니다. Side Palette 캡션 크기는 바뀌지 않습니다." });
+    popover.createDiv({ cls: "cp-canvas-caption-control__help", text: "모든 Canvas의 카드 캡션에 적용됩니다. Mini의 캡션 크기는 바뀌지 않습니다." });
   }
 
   private captionSize(): number {

@@ -23,7 +23,6 @@ const Pdf=require('../vendor/pdf/src/main').default;
 const Palette=require('../vendor/palette/src/main').default;
 const Editor=require('../vendor/visibility/src/main').default;
 const ImageCopy=require('../vendor/image-copy/src/main').default;
-const {MetadataEditorModal}=require('../vendor/palette/src/ui/modal');
 
 export default class UctPlugin extends Plugin {
   canvasRuntime!:CanvasRuntime;
