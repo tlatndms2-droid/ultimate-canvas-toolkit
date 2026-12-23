@@ -133,7 +133,7 @@ export default class UctPlugin extends Plugin {
       if(target.closest?.('.canvas-node'))return [...record.addedNodes,...record.removedNodes].some(n=>!(n instanceof Element&&n.matches('.uct-caption-add')));
       return [...record.addedNodes].some(n=>n instanceof Element&&!n.matches('.uct-mini,.modal-container')&&(n.matches('.canvas-node')||!!n.querySelector('.canvas-node')));
     }))this.scheduleCaptionButtons();});observer.observe(this.app.workspace.containerEl,{childList:true,subtree:true});this.register(()=>observer.disconnect());
-    this.app.workspace.onLayoutReady(()=>{this.canvasRuntime.sync();this.spaceChanged();this.addCaptionButtons();this.reconcileSources();});
+    this.app.workspace.onLayoutReady(()=>{this.canvasRuntime.sync();this.spaceChanged();this.addCaptionButtons();});
     await this.saveLibrary();
   }
   private async loadFeature(name:string,Constructor:any,oldId:string,configure?:(module:any)=>void){
@@ -199,7 +199,6 @@ if(existing||node.getData().canvasPortalRef?.role==='exit')continue;const button
     if(event.key==='Enter'&&event.shiftKey&&!event.altKey&&!event.ctrlKey&&!event.metaKey){const data=n.getData(),pdf=this.modules.pdf;if(data.type==='file'&&/\.pdf$/i.test(data.file)){const file=this.app.vault.getAbstractFileByPath(data.file);if(file instanceof TFile){event.preventDefault();event.stopImmediatePropagation();const mounted=pdf.mounted.get(n);mounted?.viewer.exitReading();pdf.openPopup(file,mounted?.viewer.state.page??1);return;}}}
     if(event.key==='Enter'&&!event.altKey&&!event.ctrlKey&&!event.shiftKey&&!event.metaKey){const data=n.getData();if(data.canvasPortalRef?.role==='exit')return;if(data.type==='text'||data.type==='file'&&/\.md$/i.test(data.file)){event.preventDefault();event.stopImmediatePropagation();void this.modules.editor?.editorManager.openNode(view,n);}}
   }
-  private reconcileSources(){let changed=false;for(const item of Object.values(this.library.items)){if(item.uctPortal)continue;const path=item.origin?.filePath??item.sourceReferencePath;if(path&&!this.app.vault.getAbstractFileByPath(path)){removeSource(this.library,path);changed=true;}}if(changed)void this.saveLibrary();}
   /** Runs a library save still waiting on its timer and waits for every queued write. */
   async flushPendingSaves(){if(this.palette?.store?.saveTimer!=null)await this.flushPalette();await Promise.allSettled([...this.queues.values()]);}
   async onunload(){this.stopped=true;await this.flushPendingSaves();await this.composition?.close();this.media?.destroy();for(const window of this.previewWindows)window.close();this.previewWindows.clear();await this.placement?.shutdown();this.mini?.destroy();for(const el of document.querySelectorAll('.uct-caption-add,.uct-caption-input'))el.remove();await this.modules.editor?.editorManager?.close();await Promise.allSettled([...this.queues.values()]);}

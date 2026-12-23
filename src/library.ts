@@ -51,6 +51,8 @@ export function validateLibrary(value:any):asserts value is LibraryData {
   for(const [id,item] of Object.entries(value.items) as [string,StoredItem][]){if(id!==item.id||typeof item.displayTitle!=='string'||(item.folderId!==null&&!folderIds.has(item.folderId)))throw Error('보관 항목이 올바르지 않습니다.');}
 }
 export function deleteFolder(data:LibraryData,id:string){if(id==='unclassified')throw Error('미분류 폴더는 삭제할 수 없습니다.');if(!data.folders.some(f=>f.id===id))return;for(const f of data.folders)if(f.parentId===id)f.parentId='unclassified';for(const item of Object.values(data.items))if(item.folderId===id)item.folderId='unclassified';data.folders=data.folders.filter(f=>f.id!==id);}
+/** The path of an original that is not in the Vault right now. It may have been renamed or synced late while Obsidian was closed, so the item is kept and only marked. */
+export function missingSource(item:StoredItem,exists:(path:string)=>boolean):string|null{if(item.uctPortal)return null;const path=item.origin?.filePath??item.sourceReferencePath;return path&&!exists(path)?path:null;}
 export function removeSource(data:LibraryData,path:string,folder=false):string[]{
   const matches=(p:unknown)=>typeof p==='string'&&(p===path||folder&&p.startsWith(path+'/'));const removed:string[]=[];
   for(const item of Object.values(data.items)){
