@@ -1,0 +1,16 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';
+import {buildSync} from 'esbuild';import vm from 'node:vm';
+const module={exports:{} as any};vm.runInNewContext(buildSync({entryPoints:['vendor/outliner/src/model.ts'],bundle:true,format:'cjs',platform:'node',write:false}).outputFiles[0].text,{module,exports:module.exports,crypto:globalThis.crypto});
+const m=module.exports,json=(value:unknown)=>JSON.parse(JSON.stringify(value));
+const card=(id:string,x:number,more={})=>({id,type:'text',x,y:0,width:100,height:100,text:id,...more});
+const group={id:'g',type:'group',x:1000,y:-50,width:500,height:300,label:'그룹'};
+const collection=(id:string,...ids:string[])=>({id,name:id,parent:null,refs:ids.map(id=>({kind:'node',id}))});
+test('a card keeps its Collection while it is inside a Group and returns when it leaves',()=>{
+ const s=m.emptyCanvas(),at=(x:number)=>({nodes:[card('a',x),group],edges:[]});s.collections=[collection('c','a')];
+ m.sync(s,at(0));m.sync(s,at(1100));assert.deepEqual(json(s.collections[0].refs),[]);
+ m.purgeMissing(s);m.sync(s,at(0));assert.deepEqual(json(s.collections[0]),collection('c','a'));
+});
+test('a held card does not come back after it was unregistered or put in another Collection',()=>{
+ const s=m.emptyCanvas(),at=(x:number)=>({nodes:[card('a',x),group],edges:[]});s.collections=[collection('c','a'),collection('d')];
+ m.sync(s,at(1100));m.unregister(s,'a');m.sync(s,at(0));assert.deepEqual(json(s.collections.map((c:any)=>c.refs)),[[],[]]);
+});

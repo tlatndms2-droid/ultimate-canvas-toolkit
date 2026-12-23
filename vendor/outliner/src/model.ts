@@ -3,7 +3,7 @@ import {hasHiddenContent,outlinerSnapshot,ownSnapshot,snapshotText} from './snap
 export interface CanvasNode {id:string;type:string;x:number;y:number;width:number;height:number;text?:string;file?:string;url?:string;label?:string;subpath?:string;[key:string]:unknown}
 export interface CanvasDocument {canvasOutliner?:{version:1;id:string};nodes:CanvasNode[];edges:unknown[]}
 export interface Ref {kind:'node'|'collection';id:string}
-export interface Collection {id:string;name:string;parent:string|null;refs:Ref[]}
+export interface Collection {id:string;name:string;parent:string|null;refs:Ref[];/** Members that are inside a Canvas Group now; they return to refs when they leave it. */held?:string[]}
 export interface Metadata {created:number|null;updated:number|null;signature:string;order:number;name?:string;fileSignature?:string}
 export interface Area {native?:boolean;id:string;name:string;x:number;y:number;width:number;height:number}
 // Presentation was removed. Its saved groups and order stay in the record untouched, and nothing reads or prunes them.
@@ -38,7 +38,7 @@ export function sync(state:CanvasState,doc:CanvasDocument,now=Date.now(),seriali
   if(snapshotChanged)state.snapshot=ownSnapshot(JSON.parse(raw),raw);
   const refsChanged=normalizeCollectionRefs(state,doc);return changed||refsChanged||snapshotChanged;
 }
-export function purgeMissing(s:CanvasState,ids=new Set(s.snapshot?.nodes.map(x=>x.id)||[])){if(s.visionGroups)s.visionGroups=s.visionGroups.filter(a=>!a.native||ids.has(a.id));s.registered=s.registered.filter(x=>ids.has(x));for(const c of s.collections)c.refs=c.refs.filter(x=>x.kind!=='node'||ids.has(x.id));for(const id of Object.keys(s.meta))if(!ids.has(id))delete s.meta[id];}
+export function purgeMissing(s:CanvasState,ids=new Set(s.snapshot?.nodes.map(x=>x.id)||[])){if(s.visionGroups)s.visionGroups=s.visionGroups.filter(a=>!a.native||ids.has(a.id));s.registered=s.registered.filter(x=>ids.has(x));for(const c of s.collections){c.refs=c.refs.filter(x=>x.kind!=='node'||ids.has(x.id));setHeld(c,(c.held??[]).filter(id=>ids.has(id)));}for(const id of Object.keys(s.meta))if(!ids.has(id))delete s.meta[id];}
 export function hierarchy(doc:CanvasDocument,s:CanvasState){
   const groups=doc.nodes.filter(n=>n.type==='group'&&!s.visionGroups?.some(a=>a.id===n.id));const parents=new Map<string,string|null>();
   const choose=(list:CanvasNode[])=>list.sort((a,b)=>area(a)-area(b)||(s.meta[b.id]?.order??0)-(s.meta[a.id]?.order??0))[0]?.id??null;
@@ -54,11 +54,15 @@ export function sorted(nodes:CanvasNode[],s:CanvasState,settings:Settings,parent
   return [...nodes].sort((a,b)=>{let v=0;if(settings.sort==='name')v=nodeName(a,s).localeCompare(nodeName(b,s),'ko');else if(settings.sort==='size')v=area(a)-area(b);else{const x=s.meta[a.id]?.[settings.sort as 'created'|'updated']??null,y=s.meta[b.id]?.[settings.sort as 'created'|'updated']??null;if(x===null&&y!==null)return 1;if(y===null&&x!==null)return -1;v=(x??0)-(y??0);}return (settings.descending?-v:v)||a.id.localeCompare(b.id);});
 }
 export function register(s:CanvasState,ids:string[]){s.registered=[...new Set([...s.registered,...ids])];}
-export function unregister(s:CanvasState,id:string){s.registered=s.registered.filter(x=>x!==id);for(const c of s.collections)c.refs=c.refs.filter(x=>x.kind!=='node'||x.id!==id);}
+export function unregister(s:CanvasState,id:string){s.registered=s.registered.filter(x=>x!==id);for(const c of s.collections){c.refs=c.refs.filter(x=>x.kind!=='node'||x.id!==id);setHeld(c,(c.held??[]).filter(x=>x!==id));}}
+function setHeld(c:Collection,ids:string[]){if(ids.length)c.held=ids;else delete c.held;}
 // A Canvas Group owns its children; ungrouped nodes have at most one Collection.
+// A member that moves into a Group is held, not forgotten, so it is back in its Collection once it leaves the Group.
 export function normalizeCollectionRefs(s:CanvasState,doc:CanvasDocument){
- const {parents}=hierarchy(doc,s),seen=new Set<string>();let changed=false;
- for(const c of s.collections){const before=c.refs.length;c.refs=c.refs.filter(r=>{if(r.kind!=='node')return true;if(parents.get(r.id)||seen.has(r.id))return false;seen.add(r.id);return true;});if(c.refs.length!==before)changed=true;}return changed;
+ const {parents}=hierarchy(doc,s),present=new Set(doc.nodes.map(n=>n.id)),seen=new Set<string>();let changed=false;
+ for(const c of s.collections){const before=c.refs.length,held=new Set(c.held);c.refs=c.refs.filter(r=>{if(r.kind!=='node')return true;if(parents.get(r.id)){held.add(r.id);return false;}if(seen.has(r.id))return false;seen.add(r.id);return true;});if(c.refs.length!==before)changed=true;if(held.size!==(c.held?.length??0))setHeld(c,[...held]);}
+ for(const c of s.collections){const back=(c.held??[]).filter(id=>present.has(id)&&!parents.get(id));if(!back.length)continue;changed=true;for(const id of back)if(!seen.has(id)){seen.add(id);c.refs.push({kind:'node',id});}setHeld(c,c.held!.filter(id=>!back.includes(id)));}
+ return changed;
 }
 export function addRef(s:CanvasState,cid:string,id:string,_from?:string,_copy=false){
  const c=s.collections.find(x=>x.id===cid);if(!c)throw Error('Collection 없음');
@@ -67,7 +71,7 @@ export function addRef(s:CanvasState,cid:string,id:string,_from?:string,_copy=fa
  if(!c.refs.some(x=>x.kind==='node'&&x.id===id))c.refs.push({kind:'node',id});
 }
 export function moveCollection(s:CanvasState,id:string,parent:string|null){let p=parent;while(p){if(p===id)throw Error('Collection 안에 자신을 넣을 수 없습니다.');p=s.collections.find(x=>x.id===p)?.parent??null;}const c=s.collections.find(x=>x.id===id);if(c)c.parent=parent;}
-export function deleteCollection(s:CanvasState,id:string,subtree:boolean){const c=s.collections.find(x=>x.id===id);if(!c)return;const remove=new Set([id]);if(subtree){let more=true;while(more){more=false;for(const x of s.collections)if(x.parent&&remove.has(x.parent)&&!remove.has(x.id)){remove.add(x.id);more=true;}}}else{for(const x of s.collections)if(x.parent===id)x.parent=c.parent;const parent=s.collections.find(x=>x.id===c.parent);if(parent)for(const ref of c.refs)if(!parent.refs.some(r=>r.kind===ref.kind&&r.id===ref.id))parent.refs.push(ref);}
+export function deleteCollection(s:CanvasState,id:string,subtree:boolean){const c=s.collections.find(x=>x.id===id);if(!c)return;const remove=new Set([id]);if(subtree){let more=true;while(more){more=false;for(const x of s.collections)if(x.parent&&remove.has(x.parent)&&!remove.has(x.id)){remove.add(x.id);more=true;}}}else{for(const x of s.collections)if(x.parent===id)x.parent=c.parent;const parent=s.collections.find(x=>x.id===c.parent);if(parent)for(const ref of c.refs)if(!parent.refs.some(r=>r.kind===ref.kind&&r.id===ref.id))parent.refs.push(ref);if(parent&&c.held)setHeld(parent,[...new Set([...(parent.held??[]),...c.held])]);}
   s.collections=s.collections.filter(x=>!remove.has(x.id));
 }
 export interface SearchResult {mode?:'text'|'heading'|'line';node:CanvasNode;name:string;line?:number;text:string;heading?:number;start?:number;end?:number;collections?:string[]}
