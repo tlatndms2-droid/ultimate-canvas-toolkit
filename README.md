@@ -29,6 +29,10 @@ Obsidian 1.14.4 이상에서 BRAT의 **Add beta plugin**에 `tlatndms2-droid/ult
 
 폴더 삭제 시 직접 들어 있던 항목은 미분류로 이동하고, 하위 폴더는 미분류 아래에서 내부 구조를 유지합니다. ZIP 복구는 기존 자료를 덮어쓰지 않습니다. Mini 자동 백업·과거 시점 보관은 없습니다. Portal 자체의 저장 안전 기능은 유지합니다.
 
+## 제거하기 전에 꼭 백업하세요
+
+Mini 보관함(`library.json`)과 라벨·캡션 기록, 설정은 UCT 플러그인 폴더 안에 있습니다. Obsidian에서 UCT를 **제거**하면 이 폴더가 통째로 지워지며, 잘라내어 모은 카드처럼 Mini에만 있는 자료도 사라집니다. 제거하기 전에 Storage 아래 **백업**으로 ZIP 파일을 볼트 밖에 만들어 두세요. ZIP에는 Mini 자료만 들어가므로 라벨·캡션 기록과 설정까지 남기려면 UCT 플러그인 폴더를 따로 복사해 두세요. UCT를 끄거나 업데이트하는 것으로는 지워지지 않습니다.
+
 ## 개발
 
 Node.js 22 이상과 pnpm에서 `pnpm install`, `pnpm build`, `pnpm check`, `pnpm test`를 실행합니다. 배포 파일은 `main.js`, `manifest.json`, `styles.css`입니다. 원본 소스와 라이선스는 `vendor/`, 출처 커밋은 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에 있습니다.
