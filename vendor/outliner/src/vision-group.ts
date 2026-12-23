@@ -45,7 +45,7 @@ export class VisionGroups {
  get visible(){return this.p.store.settings.vgVision!==false;}
  toggle(){this.p.store.settings.vgVision=!this.visible;this.p.adapter.canvas?.updateSelection(()=>{});void this.p.save();this.p.renderAll();}
  /** Record a Vision Group action as its own Canvas history entry, so Outliner Undo can tell it from later Canvas edits. */
- private act(run:(canvas:any)=>void){const c=this.p.adapter.canvas;c.requestPushHistory?.run?.();run(c);c.requestPushHistory?.run?.();this.nativeEntry=c.history?.data[c.history.current]??null;this.nativeActionPath=this.p.adapter.file!.path;}
+ private act(run:(canvas:any)=>void){const c=this.p.adapter.canvas;const latest=()=>{c.requestPushHistory?.run?.();return c.history?.data[c.history.current]??null;},before=latest();run(c);const after=latest();this.nativeEntry=after===before?null:after;this.nativeActionPath=this.p.adapter.file!.path;}
  undoNative(redo=false){const c=this.p.adapter.canvas;if(this.nativeActionPath!==this.p.adapter.file?.path||!c)return false;
   c.requestPushHistory?.run?.();const h=c.history;if(!this.nativeEntry||h?.data[h.current+(redo?1:0)]!==this.nativeEntry)return false;
   c[redo?'redo':'undo']();new Notice(`Vision Group 작업 ${redo?'다시 실행':'실행 취소'}`);void this.p.refresh();this.p.renderAll();return true;}
