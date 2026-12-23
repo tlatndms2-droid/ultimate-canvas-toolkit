@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {transformSync} from 'esbuild';
 import vm from 'node:vm';
+import {mediaKind} from '../src/media-format.ts';
 function fixture(){
  const calls:string[]=[],targets=new Map<string,any>(),cleanup:Function[]=[];let callback:Function=()=>{},disconnected=0;
  const host:any={isConnected:true,querySelector:(s:string)=>targets.get(/data-cp-embed="([^"]+)/.exec(s)![1])};
  const render=async(_app:any,source:string)=>{calls.push(source);for(const m of source.matchAll(/data-cp-embed="([^"]+)"/g))targets.set(m[1],{style:{},isConnected:true,setText(){}});};
- const module={exports:{} as any};vm.runInNewContext(transformSync(readFileSync('vendor/palette/src/preview/deferred-embeds.ts','utf8'),{loader:'ts',format:'cjs'}).code,{module,exports:module.exports,console,require:()=>({MarkdownRenderer:{render},Component:class{}}),IntersectionObserver:class{constructor(fn:Function){callback=fn;}observe(){}unobserve(){}disconnect(){disconnected++;}}});
+ const module={exports:{} as any};vm.runInNewContext(transformSync(readFileSync('vendor/palette/src/preview/deferred-embeds.ts','utf8'),{loader:'ts',format:'cjs'}).code,{module,exports:module.exports,console,require:()=>({MarkdownRenderer:{render},Component:class{},mediaKind}),IntersectionObserver:class{constructor(fn:Function){callback=fn;}observe(){}unobserve(){}disconnect(){disconnected++;}}});
  const component={register:(fn:Function)=>cleanup.push(fn),addChild(){}};
  return {calls,targets,start:(s:string,compact=true)=>module.exports.renderSnapshotMarkdown({},s,host,'test.md',component,compact),visible:(id:string)=>callback([{isIntersecting:true,target:targets.get(id)}]),close:()=>cleanup.forEach(fn=>fn()),disconnected:()=>disconnected};
 }

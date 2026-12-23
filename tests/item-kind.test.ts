@@ -1,3 +1,4 @@
+import {mediaKind} from '../src/media-format.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {bundleText,itemKind,repairPortalPresentation} from '../src/item-kind.ts';
@@ -18,4 +19,9 @@ test('a search can reach text inside bundles and portals',()=>{
  assert.match(bundleText({...base,type:'group',group}),/렌터카[^]*바다\.png/);
  const transfer={nodes:[{id:'p',type:'text',text:'여행\n\n<small class="cp-persistent-id">P-01</small>',canvasPortalRef:{id:'x',role:'entry'}}],canvasPortalTransfer:{portals:{x:{graph:{nodes:[{id:'c',type:'text',text:'숨은 메모'}]}}}}};
  const text=bundleText({...base,type:'group',uctPortal:{transfer}});assert.match(text,/숨은 메모/);assert.doesNotMatch(text,/small/);
+});
+test('every format that plays is listed as what it is, and opens in the large view',()=>{
+ for(const [ext,label,kind] of [['aac','오디오','audio'],['opus','오디오','audio'],['m4v','동영상','video'],['mkv','동영상','video']] as const){
+  assert.equal(itemKind({...base,type:'markdown',origin:{filePath:'a.'+ext}}).label,label);assert.equal(mediaKind('a.'+ext),kind);
+ }
 });

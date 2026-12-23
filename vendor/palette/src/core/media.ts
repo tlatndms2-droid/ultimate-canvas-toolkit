@@ -1,5 +1,5 @@
-export const IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif"]);
-export const VIDEO_EXTENSIONS = new Set(["mp4", "webm", "mov", "m4v", "ogv"]);
+import { IMAGE_EXTENSIONS, VIDEO_EXTENSIONS } from "../../../../src/media-format";
+export { IMAGE_EXTENSIONS, VIDEO_EXTENSIONS };
 
 export function fileExtension(path: string | undefined): string {
   const name = path?.split("/").pop() ?? "";

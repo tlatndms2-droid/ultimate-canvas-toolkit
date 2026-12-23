@@ -1,9 +1,10 @@
 import {App,loadPdfJs,TFile} from 'obsidian';
+import {AUDIO_EXTENSIONS,IMAGE_EXTENSIONS,VIDEO_EXTENSIONS} from '../../../src/media-format';
 export type MediaKind='image'|'pdf'|'video'|'audio';
 export const mediaExtensions:Record<MediaKind,ReadonlySet<string>>={
- image:new Set(['png','jpg','jpeg','gif','webp','svg','bmp','avif']),
- pdf:new Set(['pdf']),video:new Set(['mp4','webm','ogv','mov','mkv','m4v']),
- audio:new Set(['mp3','wav','ogg','m4a','flac','aac','webm'])
+ image:IMAGE_EXTENSIONS,
+ pdf:new Set(['pdf']),video:VIDEO_EXTENSIONS,
+ audio:new Set([...AUDIO_EXTENSIONS,'webm'])
 };
 export const mediaTitles:Record<MediaKind,string>={image:'이미지',pdf:'PDF',video:'영상',audio:'음악'};
 
