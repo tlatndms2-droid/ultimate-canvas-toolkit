@@ -190,3 +190,4 @@ textarea.uct-caption-input{height:auto;min-height:0;resize:none}
 .cp-canvas-has-label>.co-registration{right:auto;left:5px}
 /* On small cards the label scale goes down to 75%; keep its text readable. */
 .cp-canvas-metadata__label{font-size:max(11px,calc(11px * var(--cp-canvas-meta-scale,1)))}
+.uct-mini .uct-scope-toggle{display:inline-flex}.uct-mini .uct-scope-toggle button{border-radius:0;box-shadow:none;border:1px solid var(--background-modifier-border)}.uct-mini .uct-scope-toggle button:first-child{border-radius:var(--button-radius) 0 0 var(--button-radius);border-right:0}.uct-mini .uct-scope-toggle button:last-child{border-radius:0 var(--button-radius) var(--button-radius) 0}.uct-mini .uct-scope-toggle button.is-active{background:var(--background-modifier-active-hover);color:var(--text-normal);font-weight:600}
