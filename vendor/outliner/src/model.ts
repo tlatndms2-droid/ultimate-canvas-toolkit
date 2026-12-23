@@ -78,11 +78,20 @@ export interface SearchResult {mode?:'text'|'heading'|'line';node:CanvasNode;nam
 export function searchTerms(query:string){return [...new Set(query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean))];}
 export function matchesSearch(text:string,query:string|string[]){const terms=typeof query==='string'?searchTerms(query):query;const lower=text.toLocaleLowerCase();return terms.every(term=>lower.includes(term));}
 export function firstSearchTerm(text:string,query:string){const lower=text.toLocaleLowerCase();return searchTerms(query).filter(term=>lower.includes(term)).sort((a,b)=>lower.indexOf(a)-lower.indexOf(b)||b.length-a.length)[0]??'';}
+/** A portal card carries its number in a hidden tag. That tag is not something the user wrote, so search must not see it. */
+export const visibleText=(text:string)=>text.replace(/(?:\n{2})?<small class="cp-persistent-id">[^<]*<\/small>\s*$/,'');
+export const cardCount=(results:SearchResult[])=>new Set(results.map(r=>r.node.id)).size;
+/** "All" lists each line once (as a heading when it is one), and the whole-card match only when no line matched. */
+function searchAll(find:(kind:'text'|'heading'|'line')=>SearchResult[]):SearchResult[]{
+  const headings=find('heading').map(r=>({...r,mode:'heading' as const})),at=(r:SearchResult)=>r.node.id+':'+r.line,seen=new Set(headings.map(at));
+  const lines=[...headings,...find('line').filter(r=>!seen.has(at(r))).map(r=>({...r,mode:'line' as const}))],cards=new Set(lines.map(r=>r.node.id));
+  return [...find('text').filter(r=>!cards.has(r.node.id)).map(r=>({...r,mode:'text' as const})),...lines];
+}
 export function search(doc:CanvasDocument,s:CanvasState,q:string,types:Set<string>,mode:'text'|'heading'|'line'|'all',level:number,texts:Map<string,string>,outliner=false):SearchResult[]{
-  if(mode==='all')return (['text','heading','line'] as const).flatMap(kind=>search(doc,s,q,types,kind,level,texts,outliner).map(result=>({...result,mode:kind})));
+  if(mode==='all')return searchAll(kind=>search(doc,s,q,types,kind,level,texts,outliner));
   const query=q.trim().toLocaleLowerCase(),terms=searchTerms(query);if(!query)return [] as SearchResult[];const result:SearchResult[]=[];
   for(const node of doc.nodes){if(outliner&&node.type!=='group'&&!s.registered.includes(node.id))continue;if(types.size&&!types.has(nodeType(node)))continue;
-    const name=nodeName(node,s),text=texts.get(node.id)??node.text??node.file??node.url??node.label??'';
+    const name=nodeName(node,s),text=visibleText(texts.get(node.id)??node.text??node.file??node.url??node.label??'');
     if(mode==='text'){if(matchesSearch(name+'\n'+text,terms))result.push({node,name,text:text.slice(Math.max(0,text.toLocaleLowerCase().indexOf(firstSearchTerm(text,query))-70),Math.max(0,text.toLocaleLowerCase().indexOf(firstSearchTerm(text,query))-70)+240),collections:s.collections.filter(c=>c.refs.some(r=>r.kind==='node'&&r.id===node.id)).map(c=>c.name)});}
     else if(node.type==='text'||(node.type==='file'&&node.file?.toLowerCase().endsWith('.md'))){let offset=0,fence='';for(const [i,line] of text.split('\n').entries()){const marker=/^\s*(`{3,}|~{3,})/.exec(line);const inFence=!!fence;if(marker){if(!fence)fence=marker[1][0];else if(marker[1][0]===fence)fence='';}const heading=(!inFence&&!marker)?/^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line):null;if(matchesSearch(line,terms)&&(mode==='line'||heading?.[1].length===level))result.push({node,name,line:i+1,text:line,heading:heading?.[1].length,start:offset,end:offset+line.length});offset+=line.length+1;}}
   }return result;

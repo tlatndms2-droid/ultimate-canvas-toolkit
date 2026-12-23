@@ -19,3 +19,10 @@ test('turning YouTube off in Canvas Search hides YouTube cards even while other 
  const find=(...types:string[])=>json(m.search(doc,m.emptyCanvas(),'youtube',new Set(types),'text',2,new Map()).map((r:any)=>r.node.id));
  assert.deepEqual(find('Site URL'),['w']);assert.deepEqual(find('YouTube'),['y']);
 });
+test('Canvas Search ignores the hidden portal number and lists a matching line once',()=>{
+ const portal=card('p',0,{text:'여행\n\n<small class="cp-persistent-id">P-01</small>'}),note=card('n',0,{text:'## 여행 준비\n여권\n여행 가방'});
+ const find=(q:string,mode='all')=>json(m.search({nodes:[portal,note],edges:[]},m.emptyCanvas(),q,new Set(),mode,2,new Map()));
+ assert.deepEqual(find('small'),[]);assert.deepEqual(find('P-01','text'),[]);
+ const hits=find('여행');assert.deepEqual(hits.map((r:any)=>[r.node.id,r.mode,r.line]),[['n','heading',1],['p','line',1],['n','line',3]]);assert.equal(m.cardCount(hits),2);
+ assert.deepEqual(find('여권 가방').map((r:any)=>[r.node.id,r.mode]),[['n','text']]);
+});
