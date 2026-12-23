@@ -10,7 +10,12 @@ test('a card keeps its Collection while it is inside a Group and returns when it
  m.sync(s,at(0));m.sync(s,at(1100));assert.deepEqual(json(s.collections[0].refs),[]);
  m.purgeMissing(s);m.sync(s,at(0));assert.deepEqual(json(s.collections[0]),collection('c','a'));
 });
-test('a held card does not come back after it was unregistered or put in another Collection',()=>{
+test('a held card does not come back after it was unregistered',()=>{
  const s=m.emptyCanvas(),at=(x:number)=>({nodes:[card('a',x),group],edges:[]});s.collections=[collection('c','a'),collection('d')];
  m.sync(s,at(1100));m.unregister(s,'a');m.sync(s,at(0));assert.deepEqual(json(s.collections.map((c:any)=>c.refs)),[[],[]]);
+});
+test('turning YouTube off in Canvas Search hides YouTube cards even while other link types stay on',()=>{
+ const doc={nodes:[{...card('y',0),type:'link',text:undefined,url:'https://www.youtube.com/watch?v=1'},{...card('w',0),type:'link',text:undefined,url:'https://example.com/youtube-tips'}],edges:[]};
+ const find=(...types:string[])=>json(m.search(doc,m.emptyCanvas(),'youtube',new Set(types),'text',2,new Map()).map((r:any)=>r.node.id));
+ assert.deepEqual(find('Site URL'),['w']);assert.deepEqual(find('YouTube'),['y']);
 });
