@@ -14,8 +14,8 @@ import { SelectionHistory } from './selection-history';
 import { SizeController } from './size';
 import { NavigationController, nearestCard } from './navigation';
 type Canvas = any;
-interface Settings { arrangeRange:number; arrangeDepth:number; mode: 'create'|'connect'; width: number|null; height:number|null; gap:number; origins:Record<string,string>;resizeStep:number;swapTolerance:number;panDuration:number;panStep:number;zoomStepPercent:number;followCaret:boolean;editMinZoom:number;autoFocusOnEdit:boolean;managerSize:{width:number;height:number}|null }
-const settingDefaults={arrangeRange:3,arrangeDepth:1,mode:'create' as const,width:null as number|null,height:null as number|null,gap:100,resizeStep:20,swapTolerance:40,panDuration:250,panStep:60,zoomStepPercent:(2**0.1-1)*100,followCaret:true,editMinZoom:100,autoFocusOnEdit:true};
+interface Settings { arrangeRange:number; arrangeDepth:number; mode: 'create'|'connect'; width: number|null; height:number|null; gap:number; origins:Record<string,string>;resizeStep:number;swapTolerance:number;panDuration:number;panStep:number;zoomStepPercent:number;followCaret:boolean;editMinZoom:number;autoFocusOnEdit:boolean;deleteKey:boolean;managerSize:{width:number;height:number}|null }
+const settingDefaults={arrangeRange:3,arrangeDepth:1,mode:'create' as const,width:null as number|null,height:null as number|null,gap:100,resizeStep:20,swapTolerance:40,panDuration:250,panStep:60,zoomStepPercent:(2**0.1-1)*100,followCaret:true,editMinZoom:100,autoFocusOnEdit:true,deleteKey:true};
 interface Hold { key:string; timer:number; canvas:Canvas; anchor:string; consumed:boolean }
 interface MenuState { el:HTMLElement; values:string[]; index:number; kind:'mode'|'source'; canvas:Canvas; anchor:string }
 export default class CanvasMindmap extends Plugin {
@@ -306,7 +306,7 @@ export default class CanvasMindmap extends Plugin {
    else this.openReverse(c);
    return;
   }
-  if(!editing&&!input&&!this.menu&&!this.linkMenu&&!e.ctrlKey&&!e.shiftKey&&!e.altKey&&!e.metaKey&&(e.code==='KeyX'||e.key.toLowerCase()==='x')){
+  if(this.settings.deleteKey&&!editing&&!input&&!this.menu&&!this.linkMenu&&!e.ctrlKey&&!e.shiftKey&&!e.altKey&&!e.metaKey&&(e.code==='KeyX'||e.key.toLowerCase()==='x')){
    const cards=[...c.selection].filter((item:any)=>c.nodes.has(item.id));if(!cards.length)return;
    this.stop(e);if(e.repeat)return;this.reset();this.clearConnectHint();this.sizes.finish();this.selections.observe(c);this.selections.capture(c);
    c.requestPushHistory.cancel?.();c.pushHistory(c.getData());for(const card of cards)c.removeNode(card);c.deselectAll();c.pushHistory(c.getData());c.requestSave(false);return;
@@ -424,6 +424,7 @@ class CreationSettings extends PluginSettingTab {
    this.resetButton(new Setting(this.containerEl).setName(label).setDesc('캔버스 기준 픽셀(px)').addText(text=>text.setPlaceholder('Obsidian 기본값').setValue(String(this.plugin.settings[key]??'')).onChange(async value=>{const n=Number(value);if(!value.trim()||!Number.isFinite(n)||(['gap','swapTolerance'].includes(key)?n<0:n<=0))return;this.plugin.settings[key]=n;await this.plugin.persist();})),key);
   }
   new Setting(this.containerEl).setName('선택한 카드 내용에 맞추기').setDesc('선택 중 또는 편집 중 Alt+R을 누르면 선택한 텍스트 카드 각각의 크기를 맞춥니다. 자동 실행하지 않으며 단축키 설정에서 키를 바꿀 수 있습니다.');
+  this.resetButton(new Setting(this.containerEl).setName('X 키로 선택 카드 삭제').setDesc('켜면 캔버스에서 X를 눌러 선택한 카드를 확인 없이 지웁니다. Ctrl+Z로 되돌릴 수 있습니다. 끄면 X는 아무 일도 하지 않습니다.').addToggle(toggle=>toggle.setValue(this.plugin.settings.deleteKey).onChange(async value=>{this.plugin.settings.deleteKey=value;await this.plugin.persist();})),'deleteKey');
   this.containerEl.createEl('h3',{text:'카드 정렬'});
   this.cameraSlider('arrangeDepth','정렬 연결 단계','Ctrl+Shift+L: 선택한 모든 카드에서 연결을 따라 포함할 범위입니다. 1단계는 바로 연결된 카드, 2단계는 그다음 카드까지 포함합니다. 기본 1단계.',1,10,1,'단계');
   this.cameraSlider('arrangeRange','정렬 거리 범위','낮을수록 가까운 카드끼리, 높을수록 멀리 떨어진 카드까지 같은 묶음으로 정렬합니다. 연결 단계 안의 카드에 적용하며, 기본 3단계는 기존 거리 기준입니다.',1,5,1,'단계');

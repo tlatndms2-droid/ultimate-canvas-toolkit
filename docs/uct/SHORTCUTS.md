@@ -13,6 +13,7 @@
 | Canvas 선택 카드 | Alt+C | 캡션 직접 생성/편집 |
 | Canvas 캡션 | 더블클릭 | 기존 내용 편집 |
 | 라벨·캡션 입력 | Enter / 바깥 클릭 / Esc | 저장 / 저장 / 취소 |
+| Canvas 선택 카드 | X | 확인 없이 삭제. Ctrl+Z로 복구, UCT 설정 → Mindmap에서 끌 수 있음 |
 | Canvas 텍스트·Markdown | Enter | 빠른 편집기, Esc 저장·닫기 |
 | Canvas PDF | Enter / Shift+Enter | 읽기 / 큰 미리보기 |
 | Canvas Portal | Ctrl+Enter | 진입·복귀 |
