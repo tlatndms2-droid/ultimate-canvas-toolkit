@@ -39,15 +39,28 @@ export type SplitMode={kind:'delimiter';delimiter:string}|{kind:'blank'}|{kind:'
 
 const trimLeadingBlank=(part:string)=>part.replace(/^(?:[ \t]*\r?\n)+/,'');
 
+/** Which lines belong to a fenced code block, fences included. Signs in there are code, not places to cut. */
+function codeLines(lines:string[]):boolean[] {
+  let fence='';
+  return lines.map(line=>{
+    const marker=/^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if(!fence){if(marker&&!(marker[1][0]==='`'&&marker[2].includes('`'))){fence=marker[1];return true;}return false;}
+    if(marker&&marker[1][0]===fence[0]&&marker[1].length>=fence.length&&!marker[2].trim())fence='';
+    return true;
+  });
+}
+
 /** Loom's three ways of cutting a card. Empty pieces are dropped. */
 export function splitParts(text:string,mode:SplitMode):string[] {
-  if(mode.kind==='blank')return text.split(/\r?\n[ \t]*\r?\n(?:[ \t]*\r?\n)*/).map(trimLeadingBlank).filter(p=>p.trim()&&p.trim()!=='---');
-  const lines=text.split(/\r?\n/),parts:string[][]=[[]];
-  for(const line of lines){
-    if(mode.kind==='delimiter'){if(line.trim()===mode.delimiter.trim()){parts.push([]);continue;}}
+  const lines=text.split(/\r?\n/),code=codeLines(lines),parts:string[][]=[[]];
+  for(const [i,line] of lines.entries()){
+    if(code[i]){parts[parts.length-1].push(line);continue;}
+    if(mode.kind==='blank'){if(!line.trim()){parts.push([]);continue;}}
+    else if(mode.kind==='delimiter'){if(line.trim()===mode.delimiter.trim()){parts.push([]);continue;}}
     else{const m=/^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);if(m&&m[1].length===mode.level&&parts[parts.length-1].some(l=>l.trim()))parts.push([]);}
     parts[parts.length-1].push(line);
   }
+  if(mode.kind==='blank')return parts.map(p=>p.join('\n')).filter(p=>p.trim()&&p.trim()!=='---');
   return parts.map(p=>trimLeadingBlank(p.join('\n')).replace(/\n[ \t]*---[ \t]*\s*$/,'').trimEnd()).filter(p=>p.trim());
 }
 

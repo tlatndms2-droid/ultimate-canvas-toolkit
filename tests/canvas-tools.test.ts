@@ -28,3 +28,10 @@ test('auto resize height adds 4, keeps the minimum and rounds up to the 20px gri
   assert.equal(autoResizeHeight(117,60),140);
   assert.equal(autoResizeHeight(10,60),60);
 });
+
+test('signs inside a fenced code block never cut a card',()=>{
+  const code='```sh\n# 설치\n\n---\nnpm i\n```';
+  assert.deepEqual(splitParts('# A\n'+code+'\n# B',{kind:'heading',level:1}),['# A\n'+code,'# B']);
+  assert.deepEqual(splitParts(code+'\n---\n끝',{kind:'delimiter',delimiter:'---'}),[code,'끝']);
+  assert.deepEqual(splitParts(code+'\n\n끝',{kind:'blank'}),[code,'끝']);
+});
