@@ -76,7 +76,7 @@ class PortalSettings extends PluginSettingTab {
     new Setting(this.containerEl).setName('백업 목록 확인·복원').setDesc('내용과 대상 Canvas를 확인한 뒤 직접 복원을 실행합니다.').addButton(b=>b.setButtonText('백업 목록 열기').onClick(async()=>{try{const payload=await this.plugin.backupStore().read();new RecoveryModal(this.plugin,payload).open();}catch(e){new Notice('백업을 읽지 못했습니다: '+e.message);}}));
     this.safetyCopies();
     new Setting(this.containerEl).setName('플러그인 제거 준비').setDesc('최신 백업과 일반 Canvas 내보내기를 갱신·검증합니다. 플러그인을 삭제하지는 않습니다.').addButton(b=>b.setButtonText('제거 준비').onClick(async()=>{b.setDisabled(true);await this.plugin.runBackup(false,true);this.display();}));
-    new Setting(this.containerEl).setName('단축키').setDesc('설정 → 단축키에서 Canvas Portal을 검색해 생성과 입장·퇴장 단축키를 변경할 수 있습니다.');
+    new Setting(this.containerEl).setName('단축키').setDesc('설정 → 단축키에서 “UCT 포탈”을 검색해 생성과 입장·퇴장 단축키를 변경할 수 있습니다.');
     new Setting(this.containerEl).setName('발광 색상').setDesc('포탈 카드 주변 발광 색상').addColorPicker(c => c.setValue(this.plugin.settings.glowColor).onChange(async value => { this.plugin.settings.glowColor = value; this.plugin.applyColor(); await this.plugin.saveData(this.plugin.settings); }));
   }
 }

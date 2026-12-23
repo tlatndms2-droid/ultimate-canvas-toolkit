@@ -436,7 +436,7 @@ class CreationSettings extends PluginSettingTab {
   this.resetButton(new Setting(this.containerEl).setName('입력 줄 따라가기').setDesc('편집 중 줄바꿈 시 입력 줄을 화면 중앙으로 이동합니다. 가로 위치는 따라가지 않습니다.').addToggle(toggle=>toggle.setValue(this.plugin.settings.followCaret).onChange(async value=>{this.plugin.settings.followCaret=value;await this.plugin.persist();})),'followCaret');
   this.cameraSlider('panDuration','화면 이동 시간','값이 클수록 천천히 이동합니다. 기본 250ms.',0,2000,10,'ms');
   this.containerEl.createEl('h3',{text:'단축키'});
-  new Setting(this.containerEl).setName('Obsidian 단축키 설정').setDesc('명령으로 등록된 단축키를 확인하거나 변경합니다.').addButton(b=>b.setButtonText('단축키 설정 열기').onClick(()=>{const settings=(this.app as any).setting;settings.openTabById('hotkeys');const tab=settings.activeTab;tab?.searchComponent?.setValue('Canvas Mindmap');tab?.updateHotkeyVisibility?.();}));
+  new Setting(this.containerEl).setName('Obsidian 단축키 설정').setDesc('명령으로 등록된 단축키를 확인하거나 변경합니다.').addButton(b=>b.setButtonText('단축키 설정 열기').onClick(()=>{const settings=(this.app as any).setting;settings.openTabById('hotkeys');const tab=settings.activeTab;tab?.searchComponent?.setValue('UCT Mindmap');tab?.updateHotkeyVisibility?.();}));
   this.containerEl.createEl('h3',{text:'설정 백업 및 복원'});
   const transfer=new SettingsTransfer(this.plugin,()=>this.display());
   new Setting(this.containerEl).setName('설정만 백업·복원').setDesc('이 설정창의 설정값만 포함합니다. 사용자 색상, 연결 출발점, 캔버스·노트·Undo 기록은 제외합니다.').addButton(b=>b.setButtonText('설정 백업').onClick(()=>void transfer.backup())).addButton(b=>b.setButtonText('설정 복원').onClick(()=>void transfer.restore()));
