@@ -10,7 +10,7 @@ export class MediaPreview {
  private current?:{el:HTMLElement;close:()=>void};private positions=new Map<string,number>();
  constructor(private root:UctPlugin){}
  install(){
-  this.root.registerDomEvent(window,'click',e=>{const target=e.target as HTMLElement;if(target.closest('.uct-media-preview,.uct-mini,.uct-large-preview'))return;if(target.closest(EXTERNAL_CARD))return;const img=target.closest('img');if(img&&img.closest('.markdown-preview-view,.markdown-source-view,.canvas-node')){e.preventDefault();e.stopImmediatePropagation();}},true);
+  this.root.registerDomEvent(window,'click',e=>{const target=e.target as HTMLElement;if(target.closest('.uct-media-preview,.uct-mini,.uct-large-preview'))return;if(target.closest(EXTERNAL_CARD))return;const img=target.closest('img');if(img?.closest('a'))return;if(img&&img.closest('.markdown-preview-view,.markdown-source-view,.canvas-node')){e.preventDefault();e.stopImmediatePropagation();}},true);
   // Claim the second press before Obsidian's click handler opens its own lightbox.
   this.root.registerDomEvent(window,'mousedown',e=>{if(e.detail===2)this.doubleClick(e);},true);
   this.root.registerDomEvent(window,'dblclick',e=>this.doubleClick(e),true);
