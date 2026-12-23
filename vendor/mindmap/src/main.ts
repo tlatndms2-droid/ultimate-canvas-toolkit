@@ -159,7 +159,7 @@ export default class CanvasMindmap extends Plugin {
  private reverseEdge(c:Canvas,id:string){this.clearLinkMenu();const before:CanvasData=c.getData();if(!before.edges.some(e=>e.id===id))return;const after={...before,edges:before.edges.map(e=>e.id===id?{...e,fromNode:e.toNode,toNode:e.fromNode,fromSide:e.toSide,toSide:e.fromSide}:e)};this.selections.observe(c);this.selections.capture(c);c.requestPushHistory.cancel?.();c.pushHistory(before);const history={data:[...c.history.data],current:c.history.current};try{c.setData(after);this.selections.capture(c);c.requestSave(false);}catch(error){c.importData(before,true);c.data=before;c.history.data=history.data;c.history.current=history.current;c.updateHistoryUI();c.requestSave(false);new Notice('연결 방향을 바꾸지 못했습니다. 기존 연결을 복원했습니다.');console.error(error);}}
  private clearConnectHint(){this.connectHeld=null;this.connectHint?.remove();this.connectHint=null;}
  private showConnectHint(){
-  if(!this.connectHint){this.connectHint=document.body.createDiv({cls:'canvas-mindmap-menu canvas-mindmap-connect-hint'});this.connectHint.setAttribute('role','status');this.connectHint.createDiv({cls:'canvas-mindmap-option',text:'Press an arrow key'});}
+  if(!this.connectHint){this.connectHint=document.body.createDiv({cls:'canvas-mindmap-menu canvas-mindmap-connect-hint'});this.connectHint.setAttribute('role','status');this.connectHint.createDiv({cls:'canvas-mindmap-option',text:'방향키를 누르세요'});}
   this.positionConnectHint();
  }
  private positionConnectHint(){
@@ -417,7 +417,7 @@ class CreationSettings extends PluginSettingTab {
   row.addSlider(slider=>{slider.setLimits(Math.min(min,current),Math.max(max,current),step).setValue(current).onChange(async n=>{this.plugin.settings[key]=n;value.textContent=`${Number(n.toFixed(2))}${unit}`;await this.plugin.persist();});slider.sliderEl.setAttribute('aria-label',label);});
   this.resetButton(row,key);
  }
- display(){this.containerEl.empty();this.containerEl.createEl('h2',{text:'Canvas Mindmap'});this.containerEl.createEl('h3',{text:'카드 생성'});
+ display(){this.containerEl.empty();this.containerEl.createEl('h2',{text:'Mindmap'});this.containerEl.createEl('h3',{text:'카드 생성'});
   this.resetButton(new Setting(this.containerEl).setName('생성 모드').setDesc('모든 캔버스에 적용하며 마지막 선택을 저장합니다.').addDropdown(d=>d.addOption('create','일반 생성').addOption('connect','연결 생성').setValue(this.plugin.settings.mode).onChange(async value=>{this.plugin.settings.mode=value as Settings['mode'];await this.plugin.persist();})),'mode');
   for(const [key,label] of [['width','새 카드 기본 너비'],['height','새 카드 기본 높이'],['gap','카드 사이 간격'],['resizeStep','크기 조절 단위'],['swapTolerance','위치 교환 시 가로 정렬 허용 오차']] as const){
    if(key==='resizeStep')this.containerEl.createEl('h3',{text:'카드 크기'});

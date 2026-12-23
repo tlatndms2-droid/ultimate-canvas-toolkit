@@ -140,7 +140,7 @@ export class TagLabelModal extends Modal {
     updateTagSummary(); filterTags(); tagSection.remove();
 
     const labelSection = this.contentEl.createDiv({ cls: "cp-metadata-picker-section" });
-    labelSection.createEl("h3", { text: "Label" });
+    labelSection.createEl("h3", { text: "라벨" });
     const currentLabels = new Set(items.map((item) => item.label));
     let selectedLabel = currentLabels.size === 1 ? items[0].label : "__keep__";
     let labelTouched = false;
@@ -148,20 +148,20 @@ export class TagLabelModal extends Modal {
     const labelSummary = labelPicker.createEl("button", { cls: "cp-metadata-picker-summary", attr: { type: "button", "aria-haspopup": "listbox", "aria-expanded": "false" } });
     const labelPanel = labelPicker.createDiv({ cls: "cp-metadata-picker-panel" });
     labelPanel.hidden = true;
-    const labelSearch = labelPanel.createEl("input", { cls: "cp-metadata-picker-search", attr: { type: "search", placeholder: "Search labels", "aria-label": "Search labels" } });
+    const labelSearch = labelPanel.createEl("input", { cls: "cp-metadata-picker-search", attr: { type: "search", placeholder: "라벨 검색", "aria-label": "라벨 검색" } });
     const labelListHost = labelPanel.createDiv({ cls: "cp-metadata-picker-list" });
     const sharedColors = new Set(items.map((item) => item.labelColor ?? ""));
     const labelCreate = labelPanel.createDiv({ cls: "cp-metadata-picker-create" });
-    const newLabel = labelCreate.createEl("input", { attr: { placeholder: "New label", "aria-label": "New label" } });
-    const labelColor = labelCreate.createEl("input", { cls: "cp-metadata-picker-color", attr: { type: "color", "aria-label": "Label color" } });
+    const newLabel = labelCreate.createEl("input", { attr: { placeholder: "새 라벨", "aria-label": "새 라벨" } });
+    const labelColor = labelCreate.createEl("input", { cls: "cp-metadata-picker-color", attr: { type: "color", "aria-label": "라벨 색" } });
     labelColor.value = sharedColors.size === 1 && items[0].labelColor ? items[0].labelColor : "#8b5cf6";
     let colorTouched = false;
     labelColor.addEventListener("input", () => { colorTouched = true; });
-    const addLabel = labelCreate.createEl("button", { text: "Add", attr: { type: "button" } });
+    const addLabel = labelCreate.createEl("button", { text: "추가", attr: { type: "button" } });
     const updateLabelSummary = (): void => {
       labelSummary.empty();
-      if (selectedLabel === "__keep__") labelSummary.createSpan({ cls: "cp-metadata-picker-placeholder", text: "Keep current labels" });
-      else if (!selectedLabel) labelSummary.createSpan({ cls: "cp-metadata-picker-placeholder", text: "No label" });
+      if (selectedLabel === "__keep__") labelSummary.createSpan({ cls: "cp-metadata-picker-placeholder", text: "지금 라벨 유지" });
+      else if (!selectedLabel) labelSummary.createSpan({ cls: "cp-metadata-picker-placeholder", text: "라벨 없음" });
       else {
         const swatch = labelSummary.createSpan({ cls: "cp-metadata-picker-swatch" });
         swatch.style.backgroundColor = labelColors.get(selectedLabel) ?? labelColor.value;
@@ -177,7 +177,7 @@ export class TagLabelModal extends Modal {
       const radio = row.createEl("input", { attr: { type: "radio", tabindex: "-1" } });
       radio.checked = label === selectedLabel;
       if (label && label !== "__keep__") { const swatch = row.createSpan({ cls: "cp-metadata-picker-swatch" }); swatch.style.backgroundColor = labelColors.get(label) ?? "#8b5cf6"; }
-      row.createSpan({ text: label === "__keep__" ? "Keep current labels" : label || "No label" });
+      row.createSpan({ text: label === "__keep__" ? "지금 라벨 유지" : label || "라벨 없음" });
       const chooseLabel = (): void => {
         selectedLabel = label; labelTouched = true;
         const knownColor = labelColors.get(label);
@@ -220,18 +220,18 @@ export class TagLabelModal extends Modal {
     };
     document.addEventListener("pointerdown", this.outsideClick);
 
-    this.contentEl.createEl("h3", { text: "Caption" });
+    this.contentEl.createEl("h3", { text: "캡션" });
     const sharedCaptions = new Set(items.map((item) => item.caption));
     const caption = this.contentEl.createEl("textarea", {
       cls: "cp-tag-label-caption",
       text: sharedCaptions.size === 1 ? items[0].caption : "",
-      attr: { placeholder: sharedCaptions.size === 1 ? "Short description" : "Keep current captions unless changed" }
+      attr: { placeholder: sharedCaptions.size === 1 ? "짧은 설명" : "입력하지 않으면 지금 캡션을 유지합니다" }
     });
     let captionTouched = false;
     caption.addEventListener("input", () => { captionTouched = true; });
     const actions = this.contentEl.createDiv({ cls: "cp-modal-actions" });
-    actions.createEl("button", { text: "Cancel" }).addEventListener("click", () => this.close());
-    actions.createEl("button", { text: "Apply", cls: "mod-cta" }).addEventListener("click", () => {
+    actions.createEl("button", { text: "취소" }).addEventListener("click", () => this.close());
+    actions.createEl("button", { text: "적용", cls: "mod-cta" }).addEventListener("click", () => {
       for (const item of items) {
         const tags = new Set(item.tags);
         for (const tag of touchedTags) {

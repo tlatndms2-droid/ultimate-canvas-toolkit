@@ -324,7 +324,7 @@ export class CanvasAdapter {
     }
     if (node.type === "link") {
       const url = typeof node.url === "string" ? node.url.trim() : "";
-      if (!url) { new Notice("Canvas link without an address was skipped."); return null; }
+      if (!url) { new Notice("주소가 없는 링크 카드는 건너뛰었습니다."); return null; }
       const fallback = this.linkFallback(url);
       const preview = await this.captureLinkPreview(url, fallback);
       return { id: createId("link"), type: "link", displayTitle: preview.title, ...common, facesEnabled: false, backContent: "", createdAt: now, origin: { canvasPath, canvasNodeId: node.id }, canvasPlacements: [], webLink: { url, siteName: preview.siteName, description: preview.description, thumbnailUrl: preview.thumbnailUrl, width: node.width || 280, height: node.height || 180, color: node.color, capturedAt: now } };

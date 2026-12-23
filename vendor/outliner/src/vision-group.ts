@@ -38,7 +38,7 @@ export class VisionGroups {
  constructor(private p:CanvasOutliner){
   addIcon(VISION_ICON,'<g transform="scale(4.1666667)" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+VISION_ICON_SVG+'</g>');
   p.addCommand({id:'vision-group-create',name:'Vision Group 만들기',checkCallback:checking=>{if(!this.available())return false;if(!checking)this.createFromSelection();return true;}});
-  p.addCommand({id:'vg-vision-toggle',name:'VG Vision ON/OFF',checkCallback:checking=>{if(!this.p.adapter.canvas)return false;if(!checking)this.toggle();return true;}});
+  p.addCommand({id:'vg-vision-toggle',name:'VG Vision 켜기/끄기',checkCallback:checking=>{if(!this.p.adapter.canvas)return false;if(!checking)this.toggle();return true;}});
   p.register(()=>this.detach());
  }
  private available(){return !!this.p.adapter.canvas&&!!this.p.state();}

@@ -158,7 +158,7 @@ export default class CanvasPdfViewcard extends Plugin {
         keymap:this.app.keymap,parentScope:modal.scope,
         changed:state=>{const {page:_,...settings}=state;this.settings.popup=settings;this.persist();},
       });
-      modal.contentEl.createDiv({cls:"cpv-popup-footer",text:"Enter 또는 Esc로 복귀 · 팝업에서 읽은 페이지는 카드에 반영되지 않습니다."});
+      modal.contentEl.createDiv({cls:"cpv-popup-footer",text:"Enter 또는 Esc로 복귀 · 크게 보기에서 읽은 페이지는 카드에 반영되지 않습니다."});
     };
     modal.onClose=()=>{viewer?.destroy();window.clearTimeout(this.saveTimer);this.flush();this.popups.delete(modal);};
     this.popups.add(modal);modal.open();

@@ -80,15 +80,15 @@ test('label controls keep pointer and click events inside the editor instead of 
 test('choosing a label swatch restores focus to its replacement so Enter commits instead of opening a Canvas editor',async()=>{
  const f=await fixture(true);let canvasEnters=0;
  f.document.body.addEventListener('keydown',event=>{if(event.key==='Enter')canvasEnters++;});
- const orange=f.host.querySelector('[aria-label="Label color #f97300"]')!;assert.ok(orange);orange.focus();emit(orange,'click');
- const focused=f.document.activeElement;assert.notEqual(focused,orange);assert.equal(focused.getAttribute('aria-label'),'Label color #f97300');assert.equal(f.host.contains(focused),true);
+ const orange=f.host.querySelector('[aria-label="라벨 색 #f97300"]')!;assert.ok(orange);orange.focus();emit(orange,'click');
+ const focused=f.document.activeElement;assert.notEqual(focused,orange);assert.equal(focused.getAttribute('aria-label'),'라벨 색 #f97300');assert.equal(f.host.contains(focused),true);
  emit(focused,'keydown',{key:'Enter'});
  assert.equal(canvasEnters,0);assert.equal(f.writes.length,1);assert.equal(f.writes[0][2].labelColor,'#f97300');assert.equal(f.writes[0][2].caption,f.original.caption);assert.equal(f.host.isConnected,false);
  assert.deepEqual(f.canvasCalls(),{canvasKeys:0,canvasEditors:0,canvasLookups:0,compositionToggles:0});
 });
 
 test('Enter on a color swatch chooses that color first, and the next Enter saves it',async()=>{
- const f=await fixture(true),orange=f.host.querySelector('[aria-label="Label color #f97300"]')!;orange.focus();
+ const f=await fixture(true),orange=f.host.querySelector('[aria-label="라벨 색 #f97300"]')!;orange.focus();
  emit(orange,'keydown',{key:'Enter'});assert.equal(f.host.isConnected,true);assert.equal(f.writes.length,0);
  emit(f.document.activeElement,'keydown',{key:'Enter'});assert.equal(f.writes[0][2].labelColor,'#f97300');assert.equal(f.host.isConnected,false);
 });

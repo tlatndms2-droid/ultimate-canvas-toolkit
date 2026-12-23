@@ -32,7 +32,7 @@ export class PaletteEditorManager {
     catch (error) {
       this.activeEditor = null;
       const message = error instanceof Error ? error.message : String(error);
-      new Notice(`Could not open the Obsidian editor: ${message}`);
+      new Notice(`편집기를 열지 못했습니다: ${message}`);
     }
     return true;
   }
@@ -45,7 +45,7 @@ export class PaletteEditorManager {
     if (item.type === "markdown") {
       const file = item.origin.filePath ? this.app.vault.getAbstractFileByPath(item.origin.filePath) : null;
       if (!(file instanceof TFile) || file.extension.toLowerCase() !== "md") {
-        new Notice("The original Markdown file is unavailable.");
+        new Notice("원본 Markdown 파일을 찾지 못했습니다.");
         return null;
       }
       return { itemId, kind: "file", file, title: item.displayTitle, initialText: await this.app.vault.cachedRead(file) };

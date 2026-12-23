@@ -81,7 +81,7 @@ export class PdfViewer {
     this.reading = options.popup;
     this.viewport.tabIndex = options.popup ? 0 : -1;
     if(!options.popup) {
-      this.readingHint=this.root.createDiv({cls:"cpv-reading-hint",text:"Enter 읽기 · Shift+Enter 미리보기"});
+      this.readingHint=this.root.createDiv({cls:"cpv-reading-hint",text:"Enter 읽기 · Shift+Enter 크게 보기"});
       this.readingHint.setAttribute("role","status");
       this.readingHint.setAttribute("aria-live","polite");
     }
@@ -165,7 +165,7 @@ export class PdfViewer {
     if(this.disposed)return;
     this.reading=true;this.root.classList.add("cpv-reading");
     this.viewport.tabIndex=0;
-    if(this.readingHint)this.readingHint.textContent="읽기 중 · Enter 복귀 · Shift+Enter 미리보기";
+    if(this.readingHint)this.readingHint.textContent="읽기 중 · Enter 복귀 · Shift+Enter 크게 보기";
     if(focus)this.viewport.focus({preventScroll:true});
   }
   toggleReading() {
@@ -175,7 +175,7 @@ export class PdfViewer {
     if(this.options.popup)return;
     this.reading=false;this.root.classList.remove("cpv-reading");
     this.viewport.tabIndex=-1;this.releaseKeyScope();
-    if(this.readingHint)this.readingHint.textContent="Enter 읽기 · Shift+Enter 미리보기";
+    if(this.readingHint)this.readingHint.textContent="Enter 읽기 · Shift+Enter 크게 보기";
     if(this.root.contains(this.root.ownerDocument.activeElement)) {
       (this.root.closest(".canvas-wrapper") as HTMLElement|null)?.focus({preventScroll:true});
     }

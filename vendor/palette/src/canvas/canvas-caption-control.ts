@@ -16,7 +16,7 @@ export class CanvasCaptionControl {
     if (!canvas) { this.destroy(); return; }
     if (this.host?.parentElement === canvas) { this.refresh(); return; }
     this.destroy();
-    this.host = canvas.createDiv({ cls: "canvas-palette cp-canvas-caption-control", attr: { "aria-label": "Canvas caption size" } });
+    this.host = canvas.createDiv({ cls: "canvas-palette cp-canvas-caption-control", attr: { "aria-label": "캡션 글자 크기" } });
     this.render();
   }
 
@@ -39,18 +39,18 @@ export class CanvasCaptionControl {
     const host = this.host;
     if (!host) return;
     host.empty();
-    const button = host.createEl("button", { cls: `cp-canvas-caption-control__button${this.open ? " is-active" : ""}`, attr: { type: "button", "aria-label": "Canvas caption size", title: "Canvas caption size", "aria-expanded": String(this.open) } });
+    const button = host.createEl("button", { cls: `cp-canvas-caption-control__button${this.open ? " is-active" : ""}`, attr: { type: "button", "aria-label": "캡션 글자 크기", title: "캡션 글자 크기", "aria-expanded": String(this.open) } });
     setIcon(button, "type");
     button.createSpan({ text: "캡션" });
     button.addEventListener("pointerdown", (event) => event.stopPropagation());
     button.addEventListener("click", (event) => { event.preventDefault(); event.stopPropagation(); this.open = !this.open; this.render(); });
     if (!this.open) return;
 
-    const popover = host.createDiv({ cls: "cp-canvas-caption-control__popover", attr: { role: "dialog", "aria-label": "Canvas caption size" } });
+    const popover = host.createDiv({ cls: "cp-canvas-caption-control__popover", attr: { role: "dialog", "aria-label": "캡션 글자 크기" } });
     popover.createDiv({ cls: "cp-canvas-caption-control__title", text: "Canvas 캡션 크기" });
     const row = popover.createDiv({ cls: "cp-canvas-caption-control__range" });
     row.createSpan({ text: "8" });
-    const range = row.createEl("input", { attr: { type: "range", min: "8", max: "32", step: "1", "aria-label": "Canvas caption size in pixels" } });
+    const range = row.createEl("input", { attr: { type: "range", min: "8", max: "32", step: "1", "aria-label": "캡션 글자 크기(px)" } });
     range.value = String(this.captionSize());
     this.range = range;
     this.valueLabel = row.createSpan({ text: `${this.captionSize()}px` });

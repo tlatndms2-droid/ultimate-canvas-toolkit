@@ -8,8 +8,8 @@ const {serializeGroup}=require('../vendor/palette/src/canvas/group-serializer');
 
 export async function collectSelection(root:UctPlugin,cut:boolean,mode?:CollectMode){
   const view=root.canvasView(),c=view?.canvas;if(!c||!view.file)throw Error('Canvas에서 자료를 먼저 선택하세요.');
-  if(c.readonly)throw Error('읽기 전용 Canvas에서는 수집할 수 없습니다.');
-  const selected=[...c.selection].filter((n:any)=>n.getData().canvasPortalRef?.role!=='exit').map((n:any)=>n.id);if(!selected.length)throw Error('수집할 카드를 선택하세요.');
+  if(c.readonly)throw Error('읽기 전용 Canvas에서는 모을 수 없습니다.');
+  const selected=[...c.selection].filter((n:any)=>n.getData().canvasPortalRef?.role!=='exit').map((n:any)=>n.id);if(!selected.length)throw Error('모을 카드를 선택하세요.');
   const source=c.getData(),path=view.file.path,pal=root.palette;const ids=new Set<string>(selected);
   const contextKey=root.spaceKey(path,view);
   const sameContext=()=>view.file?.path===path&&view.canvas===c&&root.spaceKey(path,view)===contextKey;
@@ -61,7 +61,7 @@ export async function collectSelection(root:UctPlugin,cut:boolean,mode?:CollectM
       await root.saveLibrary();
       if(cut){
         const before=sameContext()?c.getData():null;
-        if(!before||cutPart(before)!==sourceCut)throw Error('수집 저장 중 Canvas가 변경되어 잘라내기를 취소했습니다. 현재 편집은 유지됩니다.');
+        if(!before||cutPart(before)!==sourceCut)throw Error('자료를 저장하는 중 Canvas가 변경되어 잘라내기를 취소했습니다. 현재 편집은 유지됩니다.');
         const next={...before,nodes:before.nodes.filter((n:any)=>!ids.has(n.id)),edges:before.edges.filter((e:any)=>!ids.has(e.fromNode)&&!ids.has(e.toNode))};
         try{await c.setData(next);if(!sameContext())throw Error('잘라내기 중 Canvas 공간이 변경되었습니다.');c.requestSave?.();await view.save();}
         catch(error){
@@ -77,14 +77,14 @@ export async function collectSelection(root:UctPlugin,cut:boolean,mode?:CollectM
         }
       }
     }catch(error){if(!preserveCaptures){for(const item of captures)delete root.library.items[item.id];await root.saveLibrary();}throw error;}
-    new Notice(cut?'선택 자료를 Mini Collect로 잘라냈습니다.':`${captures.length}개 자료를 Mini Collect에 수집했습니다.`);
+    new Notice(cut?'선택 자료를 잘라내어 Mini에 모았습니다.':`${captures.length}개 자료를 Mini에 모았습니다.`);
   }catch(error){if(!preserveCaptures)for(const path of created){const file=root.app.vault.getAbstractFileByPath(path);if(file)await root.app.vault.delete(file).catch(()=>{});}throw error;}
 }
 
 /** Allocates the destination before walking dependencies, so cyclic Canvas or
  * Markdown links resolve to one captured file rather than recursive copies. */
 export async function copyAsset(root:UctPlugin,path:string,map:Map<string,string>,created:string[]):Promise<string>{
-  if(map.has(path))return map.get(path)!;const source=root.app.vault.getAbstractFileByPath(path);if(!(source instanceof TFile))throw Error('링크 포탈의 원본 파일을 찾지 못해 수집을 취소했습니다: '+path+' · 선택한 카드는 삭제하지 않았습니다.');
+  if(map.has(path))return map.get(path)!;const source=root.app.vault.getAbstractFileByPath(path);if(!(source instanceof TFile))throw Error('링크 포탈의 원본 파일을 찾지 못해 모으기를 취소했습니다: '+path+' · 선택한 카드는 삭제하지 않았습니다.');
   const target=await root.app.fileManager.getAvailablePathForAttachment('uct-'+uid().slice(0,10)+'-'+source.name,root.canvasView()?.file?.path);map.set(path,target);
   if(source.extension==='canvas'){
     const doc=JSON.parse(await root.app.vault.read(source));

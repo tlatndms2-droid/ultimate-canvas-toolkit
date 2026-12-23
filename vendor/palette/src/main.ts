@@ -30,7 +30,7 @@ export default class CanvasPalettePlugin extends Plugin {
     cutToMini: () => void this.cutCanvasSelection(),
     isLinked: (canvasPath, nodeId) => Boolean(this.store.linkedItemForNode(canvasPath, nodeId)),
     unlink: (canvasPath, nodeId) => {
-      if (this.store.unlinkCanvasNode(canvasPath, nodeId)) new Notice("Canvas node unlinked from Palette. Its Front, Back, and Metadata were preserved.");
+      if (this.store.unlinkCanvasNode(canvasPath, nodeId)) new Notice("Mini와의 연결을 끊었습니다. 카드 내용과 라벨·캡션은 그대로입니다.");
     }
   });
   declare miniPalette: MiniPaletteLike;
@@ -48,12 +48,12 @@ export default class CanvasPalettePlugin extends Plugin {
     this.register(this.store.subscribe((change) => { if (change.kind === "selection" || change.kind === "ui") return; this.canvasMetadata.refreshSoon(); this.canvasCaptionControl.refresh(); this.canvasToolbar.refreshSoon(); }));
 
 
-    this.addRibbonIcon("panels-top-left", "Toggle Canvas Mini Palette", () => this.miniPalette.toggle());
+    this.addRibbonIcon("panels-top-left", "Mini Palette 열기/닫기", () => this.miniPalette.toggle());
 
-    this.addCommand({ id: "open-mini-palette", name: "Toggle Mini Palette on Canvas", callback: () => this.miniPalette.toggle() });
-    this.addCommand({ id: "collect-canvas-selection", name: "Collect selected Canvas items", callback: () => void this.collectCanvasSelection() });
-    this.addCommand({ id: "cut-canvas-selection", name: "Cut selected Canvas items to Mini Palette", callback: () => void this.cutCanvasSelection() });
-    this.addCommand({ id: "collect-selected-text", name: "Collect selected text as card", editorCheckCallback: (checking, editor, view) => {
+    this.addCommand({ id: "open-mini-palette", name: "캔버스에서 열기/닫기", callback: () => this.miniPalette.toggle() });
+    this.addCommand({ id: "collect-canvas-selection", name: "선택한 카드 모으기", callback: () => void this.collectCanvasSelection() });
+    this.addCommand({ id: "cut-canvas-selection", name: "선택한 카드를 잘라내어 모으기", callback: () => void this.cutCanvasSelection() });
+    this.addCommand({ id: "collect-selected-text", name: "선택한 글을 카드로 모으기", editorCheckCallback: (checking, editor, view) => {
       const selection = editor.getSelection();
       if (!selection) return false;
       if (!checking) this.collectText(selection, view.file?.path, { from: editor.getCursor("from"), to: editor.getCursor("to") });
@@ -96,8 +96,8 @@ export default class CanvasPalettePlugin extends Plugin {
 
   collectText(text: string, sourcePath?: string, textRange?: { from: { line: number; ch: number }; to: { line: number; ch: number } }): void {
     const now = Date.now();
-    this.store.addPending({ id: createId("card"), type: "card", displayTitle: text.split(/\r?\n/, 1)[0].slice(0, 60) || "Text scrap", tags: [], label: "", caption: "Text scrap", backContent: "", facesEnabled: false, createdAt: now, modifiedAt: now, origin: { filePath: sourcePath, textRange }, canvasPlacements: [], content: text });
-    new Notice("Text collected in Mini Palette");
+    this.store.addPending({ id: createId("card"), type: "card", displayTitle: text.split(/\r?\n/, 1)[0].slice(0, 60) || "글 스크랩", tags: [], label: "", caption: "글 스크랩", backContent: "", facesEnabled: false, createdAt: now, modifiedAt: now, origin: { filePath: sourcePath, textRange }, canvasPlacements: [], content: text });
+    new Notice("선택한 글을 Mini에 모았습니다.");
   }
 
   // UCT replaces this method; the anchor lets it show the group/individual choice.
@@ -129,20 +129,20 @@ export default class CanvasPalettePlugin extends Plugin {
     if (!text || !context) return;
     const range = { from: editor.getCursor("from"), to: editor.getCursor("to") };
     menu.addSeparator();
-    menu.addItem((item) => item.setTitle("Canvas Palette — collect selected text").setIcon("library-big").setIsLabel(true));
-    menu.addItem((item) => item.setTitle("Collect text to Mini Palette").setIcon("inbox").onClick(() => this.collectCanvasTextToMini(text, context.file.path, range)));
+    menu.addItem((item) => item.setTitle("Mini Palette").setIcon("library-big").setIsLabel(true));
+    menu.addItem((item) => item.setTitle("선택한 글 모으기").setIcon("inbox").onClick(() => this.collectCanvasTextToMini(text, context.file.path, range)));
   }
 
   private textItem(text: string, canvasPath: string, textRange: { from: { line: number; ch: number }; to: { line: number; ch: number } }): PaletteItem {
     const now = Date.now();
-    return { id: createId("card"), type: "card", displayTitle: text.split(/\r?\n/, 1)[0].slice(0, 60) || "Text scrap", tags: [], label: "", caption: "Text scrap", backContent: "", facesEnabled: false, createdAt: now, modifiedAt: now, origin: { canvasPath, textRange }, canvasPlacements: [], content: text };
+    return { id: createId("card"), type: "card", displayTitle: text.split(/\r?\n/, 1)[0].slice(0, 60) || "글 스크랩", tags: [], label: "", caption: "글 스크랩", backContent: "", facesEnabled: false, createdAt: now, modifiedAt: now, origin: { canvasPath, textRange }, canvasPlacements: [], content: text };
   }
 
   private collectCanvasTextToMini(text: string, canvasPath: string, textRange: { from: { line: number; ch: number }; to: { line: number; ch: number } }): void {
     this.store.addPending(this.textItem(text, canvasPath, textRange));
     this.store.data.uiState.miniPalette.tab = "collect";
     this.miniPalette.open();
-    new Notice("Selected Canvas text collected in Mini Palette.");
+    new Notice("선택한 글을 Mini에 모았습니다.");
   }
 
   // UCT replaces this; it keeps the library and label records in step with the rename.
@@ -171,12 +171,12 @@ export default class CanvasPalettePlugin extends Plugin {
       const file = this.app.vault.getAbstractFileByPath(sourcePath);
       if (file instanceof TFile) { await this.app.workspace.getLeaf("tab").openFile(file); return; }
     }
-    new Notice("The original item is unavailable.");
+    new Notice("원본을 찾지 못했습니다.");
   }
 
   openWebLink(item: PaletteItem): void {
     const url = item.webLink?.url ?? "";
-    if (!/^https?:\/\//i.test(url)) { new Notice("Only http and https web links can be opened."); return; }
+    if (!/^https?:\/\//i.test(url)) { new Notice("http와 https 주소만 열 수 있습니다."); return; }
     window.open(url, "_blank", "noopener,noreferrer");
   }
 
