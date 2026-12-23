@@ -150,7 +150,7 @@ export default class CanvasMindmap extends Plugin {
  private clearLinkMenu(){this.linkMenu?.el.remove();this.linkMenu=null;}
  private showLinkMenu(c:Canvas,anchor:string,ids:string[]){
   this.clearLinkMenu();const el=document.body.createDiv({cls:'canvas-mindmap-menu canvas-mindmap-link-menu'});el.setAttribute('role','listbox');
-  const data:CanvasData=c.getData();const labels=ids.length?ids.map(id=>{const edge=data.edges.find(e=>e.id===id)!;const other=data.nodes.find(n=>n.id===(edge.fromNode===anchor?edge.toNode:edge.fromNode));return (edge.fromNode===anchor?'→ ':'← ')+String(other?.text||other?.file||'Untitled').split('\n')[0]+(edge.label?' · '+edge.label:'');}):['A · Connect','D · Disconnect all','S · Reverse direction'];
+  const data:CanvasData=c.getData();const labels=ids.length?ids.map(id=>{const edge=data.edges.find(e=>e.id===id)!;const other=data.nodes.find(n=>n.id===(edge.fromNode===anchor?edge.toNode:edge.fromNode));return (edge.fromNode===anchor?'→ ':'← ')+String(other?.text||other?.file||'제목 없음').split('\n')[0]+(edge.label?' · '+edge.label:'');}):['A · 연결','D · 연결 모두 해제','S · 연결 방향 전환'];
   labels.forEach((text,i)=>{const row=el.createDiv({cls:'canvas-mindmap-option',text});row.title=text;row.classList.toggle('is-selected',ids.length>0&&i===0);});this.linkMenu={el,c,anchor,ids,index:0};this.positionLinkMenu();
  }
  private positionLinkMenu(){const m=this.linkMenu;if(!m)return;const n=this.selected(m.c);if(this.current()!==m.c||!n||n.id!==m.anchor||n.isEditing){this.clearLinkMenu();return;}const r=n.nodeEl.getBoundingClientRect();m.el.style.left=Math.max(8,Math.min(innerWidth-m.el.offsetWidth-8,r.right-m.el.offsetWidth))+'px';m.el.style.top=Math.max(8,r.top-m.el.offsetHeight-8)+'px';}
@@ -373,8 +373,8 @@ export default class CanvasMindmap extends Plugin {
  private openMenu(kind:'mode'|'source',c:Canvas,anchor:string){
   const candidates=sources(c.getData(),anchor);if(kind==='source'&&(this.settings.mode!=='connect'||!candidates.length))return;
   const values=kind==='mode'?['create','connect']:candidates.map(n=>n.id),current=kind==='mode'?this.settings.mode:this.settings.origins[(this as any).uctSpaceKey?.(c.view.file.path,c.view)??c.view.file.path];
-  const el=document.body.createDiv({cls:'canvas-mindmap-menu'});el.setAttribute('role','listbox');el.setAttribute('aria-label',kind==='mode'?'Creation mode':'Connection source');
-  values.forEach((value,index)=>{const label=kind==='mode'?(value==='create'?'Create':'Create & Connect'):(candidates[index].text||String(candidates[index].file||'Untitled')).split('\n')[0];const row=el.createDiv({cls:'canvas-mindmap-option',text:label});row.setAttribute('role','option');row.title=label;});
+  const el=document.body.createDiv({cls:'canvas-mindmap-menu'});el.setAttribute('role','listbox');el.setAttribute('aria-label',kind==='mode'?'생성 모드':'연결 출발점');
+  values.forEach((value,index)=>{const label=kind==='mode'?(value==='create'?'일반 생성':'연결 생성'):(candidates[index].text||String(candidates[index].file||'제목 없음')).split('\n')[0];const row=el.createDiv({cls:'canvas-mindmap-option',text:label});row.setAttribute('role','option');row.title=label;});
   this.menu={el,values,index:Math.max(0,values.indexOf(current)),kind,canvas:c,anchor};this.paintMenu();this.positionMenu();
  }
  private paintMenu(){if(!this.menu)return;[...this.menu.el.children].forEach((el,i)=>{el.classList.toggle('is-selected',i===this.menu!.index);el.setAttribute('aria-selected',String(i===this.menu!.index));});}
