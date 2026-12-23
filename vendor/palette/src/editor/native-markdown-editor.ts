@@ -64,6 +64,7 @@ export class NativeMarkdownEditor {
     if (!activateLeaf) window.requestAnimationFrame(() => containerEl.querySelector<HTMLElement>(".cm-content")?.focus());
   }
 
+  getView(): MarkdownView | null { return this.view; }
   getText(): string { return this.view?.getViewData() ?? this.target.initialText; }
   async saveFile(): Promise<void> { if (this.target.kind === "file") await this.view?.save(); }
   remeasure(): void { (this.view as MeasurableMarkdownView | null)?.editMode?.reinit?.(); }
