@@ -91,6 +91,8 @@ export function sorted(nodes:CanvasNode[],s:CanvasState,settings:Settings,parent
   const order=s.custom[parent]??[];const index=new Map(order.map((x,i)=>[x,i]));
   return [...nodes].sort((a,b)=>{let v=0;if(settings.sort==='name')v=nodeName(a,s).localeCompare(nodeName(b,s),'ko');else if(settings.sort==='size')v=area(a)-area(b);else{const x=s.meta[a.id]?.[settings.sort as 'created'|'updated']??null,y=s.meta[b.id]?.[settings.sort as 'created'|'updated']??null;if(x===null&&y!==null)return 1;if(y===null&&x!==null)return -1;v=(x??0)-(y??0);}return (settings.descending?-v:v)||a.id.localeCompare(b.id);});
 }
+/** Shown in the Outliner whether or not the user registered it. */
+export const alwaysListed=(n:CanvasNode)=>n.type==='group'||!!n.uctLabel||(n.canvasPortalRef as {role?:string}|undefined)?.role==='entry';
 export function register(s:CanvasState,ids:string[]){s.registered=[...new Set([...s.registered,...ids])];}
 export function unregister(s:CanvasState,id:string){s.registered=s.registered.filter(x=>x!==id);for(const c of s.collections){c.refs=c.refs.filter(x=>x.kind!=='node'||x.id!==id);setHeld(c,(c.held??[]).filter(x=>x!==id));}}
 function setHeld(c:Collection,ids:string[]){if(ids.length)c.held=ids;else delete c.held;}
