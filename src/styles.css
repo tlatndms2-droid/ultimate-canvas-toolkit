@@ -186,3 +186,5 @@ body:has(.uct-composition) .menu,body:has(.uct-composition) .suggestion-containe
 textarea.uct-caption-input{height:auto;min-height:0;resize:none}
 /* A label takes the top right corner, so the Outliner mark moves to the left one. */
 .cp-canvas-has-label>.co-registration{right:auto;left:5px}
+/* On small cards the label scale goes down to 75%; keep its text readable. */
+.cp-canvas-metadata__label{font-size:max(11px,1em)}
