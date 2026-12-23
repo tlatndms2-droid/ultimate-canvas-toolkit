@@ -12,7 +12,7 @@ export type SortMode='name'|'created'|'updated'|'size'|'custom';
 export interface CanvasState {identity?:string;identityInRecord?:boolean;visionGroups?:Area[];registered:string[];collections:Collection[];meta:Record<string,Metadata>;custom:Record<string,string[]>;steps:Step[];areas:Area[];current:string|null;presentation:boolean;snapshot:CanvasDocument|null}
 export interface Settings {vgVision?:boolean;remotePinned?:boolean;searchPinned?:boolean;sort:SortMode;descending:boolean;customOnly?:boolean;searchSize?:{width:number;height:number};remoteSize?:{width:number;height:number};icons:boolean;iconPosition:'left'|'right';fitPadding:number;searchMode:'text'|'heading'|'line'|'all';heading:number;}
 export interface Store {identityTransfers?:Record<string,import('./identity').IdentityTransfer>;version:1;canvases:Record<string,CanvasState>;settings:Settings}
-export const defaultSettings:Settings={sort:'custom',descending:false,icons:true,iconPosition:'right',fitPadding:40,searchMode:'text',heading:2};
+export const defaultSettings:Settings={sort:'custom',descending:false,icons:true,iconPosition:'left',fitPadding:40,searchMode:'text',heading:2};
 export const emptyCanvas=():CanvasState=>({visionGroups:[],registered:[],collections:[],meta:{},custom:{},steps:[],areas:[],current:null,presentation:false,snapshot:null});
 export const emptyStore=():Store=>({version:1,canvases:{},settings:{...defaultSettings}});
 export const clone=<T>(x:T):T=>JSON.parse(JSON.stringify(x));

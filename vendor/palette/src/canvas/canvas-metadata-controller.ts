@@ -80,6 +80,7 @@ export class CanvasMetadataController {
     this.signatures.set(nodeEl, signature);
     nodeEl.addClass("cp-canvas-has-metadata", `cp-canvas-has-metadata--${type}`);
     if (linked) nodeEl.addClass("cp-canvas-linked");
+    if (state.label) nodeEl.addClass("cp-canvas-has-label");
     const layer = nodeEl.createDiv({ cls: `cp-canvas-metadata cp-canvas-metadata--${type}`, attr: { "aria-label": "Canvas Palette metadata" } });
     if (linked) {
       const linkLabel = `링크 ${numberedLink?.number}/${numberedLink?.total}`;
@@ -187,7 +188,7 @@ export class CanvasMetadataController {
     if (!(nodeEl instanceof HTMLElement)) return;
     this.resizeObserver.unobserve(nodeEl);
     nodeEl.removeClass("cp-canvas-has-metadata", "cp-canvas-has-metadata--text", "cp-canvas-has-metadata--file", "cp-canvas-has-metadata--group", "cp-canvas-has-metadata--unknown");
-    nodeEl.removeClass("cp-canvas-showing-back", "cp-canvas-linked");
+    nodeEl.removeClass("cp-canvas-showing-back", "cp-canvas-linked", "cp-canvas-has-label");
     nodeEl.querySelector(":scope > .cp-canvas-metadata")?.remove();
     nodeEl.style.removeProperty("--cp-canvas-meta-scale");
   }

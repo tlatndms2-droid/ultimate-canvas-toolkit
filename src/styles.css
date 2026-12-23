@@ -184,3 +184,5 @@ body:has(.uct-composition) .menu,body:has(.uct-composition) .suggestion-containe
 }
 .uct-library-error{flex:none;padding:8px 14px;background:var(--background-modifier-error);color:var(--text-normal);font-size:var(--font-ui-small)}
 textarea.uct-caption-input{height:auto;min-height:0;resize:none}
+/* A label takes the top right corner, so the Outliner mark moves to the left one. */
+.cp-canvas-has-label>.co-registration{right:auto;left:5px}
