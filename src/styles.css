@@ -128,7 +128,8 @@ body:has(.uct-composition) .menu,body:has(.uct-composition) .suggestion-containe
 .uct-item.is-drop-before{box-shadow:inset 4px 0 0 var(--uct-accent)}.uct-item.is-drop-after{box-shadow:inset -4px 0 0 var(--uct-accent)}
 .uct-item-area.is-list .uct-item.is-drop-before{box-shadow:inset 0 3px 0 var(--uct-accent)}.uct-item-area.is-list .uct-item.is-drop-after{box-shadow:inset 0 -3px 0 var(--uct-accent)}
 .uct-folder.is-dragging,.uct-item.is-dragging{opacity:.35}
-.uct-folder-name-input{flex:1;min-width:0;height:auto;padding:1px 5px;font:inherit;color:var(--text-normal);background:var(--background-primary);border:1px solid var(--uct-accent);border-radius:4px}
+/* The box replaces a name in the folder list, on a card, in the details and in the preview window. */
+input.uct-name-input,textarea.uct-name-input{display:block;flex:1;width:100%;min-width:0;height:auto;min-height:0;padding:1px 5px;font:inherit;line-height:inherit;color:var(--text-normal);background:var(--background-primary);border:1px solid var(--interactive-accent);border-radius:4px;box-shadow:none;resize:none;user-select:text}
 /* Split card window: same look as Canvas Loom's split modal */
 .uct-split-modal{padding:0}.uct-split-summary{color:var(--text-muted);margin-bottom:16px;font-size:13px}
 .uct-split-option-list{display:flex;flex-direction:column;gap:10px;margin-bottom:20px}

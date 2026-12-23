@@ -217,7 +217,7 @@ if(existing||node.getData().canvasPortalRef?.role==='exit')continue;const button
     if(event.key==='Enter'&&!event.altKey&&!event.ctrlKey&&!event.shiftKey&&!event.metaKey){const data=n.getData();if(view.canvas.readonly||data.canvasPortalRef?.role==='exit')return;if(this.modules.editor?.settings?.quickEditorEnabled!==false&&(data.type==='text'||data.type==='file'&&/\.md$/i.test(data.file))){event.preventDefault();event.stopImmediatePropagation();void this.modules.editor?.editorManager.openNode(view,n);}}
   }
   /** Runs a library save still waiting on its timer and waits for every queued write. */
-  async flushPendingSaves(){if(this.palette?.store?.saveTimer!=null)await this.flushPalette();await Promise.allSettled([...this.queues.values()]);}
+  async flushPendingSaves(){await this.mini?.flushSave?.();if(this.palette?.store?.saveTimer!=null)await this.flushPalette();await Promise.allSettled([...this.queues.values()]);}
   async onunload(){this.stopped=true;await this.flushPendingSaves();await this.composition?.close();this.media?.destroy();for(const window of this.previewWindows)window.close();this.previewWindows.clear();await this.placement?.shutdown();this.mini?.destroy();for(const el of document.querySelectorAll('.uct-caption-add,.uct-caption-input'))el.remove();await this.modules.editor?.editorManager?.close();await Promise.allSettled([...this.queues.values()]);}
 }
 
