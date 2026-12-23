@@ -289,8 +289,26 @@ module.exports = class CanvasPortal extends Plugin {
   addPortalMenu(s,menu){
     if(s.preview||s.c.readonly||menu.canvasPortalAdded)return;menu.canvasPortalAdded=true;
     if([...s.c.selection].some(n=>s.c.nodes.has(n.id)&&M.ref(n.getData())?.role!=='exit'))menu.addItem(item=>item.setTitle('Create Portal').setSection('action').setIcon('log-in').onClick(()=>this.askCreate(s)));
-    const r=this.selectedPortal(s);if(r?.role==='entry'){menu.addItem(item=>item.setTitle('포탈 복제').setIcon('copy').onClick(()=>this.copyPortal(s,r.id)));menu.addItem(item=>item.setTitle('포탈 해제 · 현재 자료 꺼내기').setIcon('log-out').onClick(()=>this.beginUnportal(s,[r.id])));}
+    if(s.current||s.linkBack)menu.addItem(item=>item.setTitle('포탈 나가기').setIcon('log-out').onClick(()=>this.leaveSpace(s)));
+    const r=this.selectedPortal(s);if(r?.role==='entry'){menu.addItem(item=>item.setTitle('포탈 입장').setIcon('log-in').onClick(()=>this.transition(s,r)));menu.addItem(item=>item.setTitle('포탈 복제').setIcon('copy').onClick(()=>this.copyPortal(s,r.id)));menu.addItem(item=>item.setTitle('포탈 해제 · 현재 자료 꺼내기').setIcon('log-out').onClick(()=>this.beginUnportal(s,[r.id])));}
     const ids=this.selectedEntries(s);if(ids.length){menu.addItem(item=>item.setTitle('다른 포탈로 이동').setIcon('folder-input').onClick(()=>this.beginMove(s,ids)));menu.addItem(item=>item.setTitle('포탈 삭제…').setIcon('trash-2').onClick(()=>this.askDelete(s,ids)));}
+  }
+  leaveSpace(s){return s.current?this.leave(s):this.leaveLink(s);}
+  spacePath(s,seen=new Set()){
+    if(seen.has(s))return [];seen.add(s);
+    const names=[],visited=new Set();let id=s.current;
+    while(id&&!visited.has(id)){visited.add(id);const p=s.root.canvasPortal?.portals[id];if(!p)break;names.unshift(p.name);id=p.parentId;}
+    const start=s.linkBack?[...this.spacePath(s.linkBack.owner,seen),this.portal(s,s.linkBack.id)?.name||M.fileTitle(s.path)]:[M.fileTitle(s.path)];
+    return [...start,...names];
+  }
+  // Inside a portal the Canvas looks like any other one, so say where this is and offer the way out.
+  showPath(s){
+    if(!s.current&&!s.linkBack){s.pathBar?.remove();s.pathBar=null;return;}
+    const label=this.spacePath(s).join(' › ');if(s.pathBar?.isConnected&&s.pathBar.dataset.path===label)return;
+    s.pathBar?.remove();const bar=s.pathBar=s.c.wrapperEl.createDiv({cls:'cp-path',attr:{role:'navigation','aria-label':'현재 포탈 위치'}});bar.dataset.path=label;
+    for(const type of ['pointerdown','mousedown','click','dblclick'])bar.addEventListener(type,e=>e.stopPropagation());
+    const exit=bar.createEl('button',{cls:'cp-path__exit',attr:{type:'button','aria-label':'포탈 나가기'}});setIcon(exit.createSpan(),'log-out');exit.createSpan({text:'나가기'});exit.addEventListener('click',()=>this.leaveSpace(s));
+    bar.createSpan({cls:'cp-path__names',text:label,attr:{title:label}});
   }
   currentData(s){return M.space(s.root,s.current);}
   async renameLinks(oldPath,newPath){
@@ -587,6 +605,7 @@ module.exports = class CanvasPortal extends Plugin {
     s.menuUndos.set(n, () => { if (had) n.showMenu = original; else delete n.showMenu; });
   }
   decorate(s) {
+    this.showPath(s);
     if (s.nodesDirty) {
       for(const [n,restore] of s.menuUndos)if(s.c.nodes.get(n.id)!==n){restore();s.menuUndos.delete(n);}
       s.portalNodes.clear();
@@ -607,14 +626,14 @@ module.exports = class CanvasPortal extends Plugin {
       if (!r || !p || !n.nodeEl) continue;
       n.nodeEl.classList.add('cp-portal', r.role === 'entry' ? 'cp-entry' : 'cp-exit');
       let marker = n.nodeEl.querySelector(':scope > .cp-marker');
-      if (!marker) { marker = document.createElement('div'); marker.className = 'cp-marker'; n.nodeEl.appendChild(marker); if (r.role === 'entry') { const icon = marker.createSpan({ cls: 'cp-enter-icon' }); setIcon(icon, p.type==='link'?'link':'log-in');icon.setAttribute('aria-label',p.type==='link'?'Link 포탈':'입장 포탈'); } marker.createSpan({ cls: 'cp-display-id', text: p.displayId }); }
+      if (!marker) { marker = document.createElement('div'); marker.className = 'cp-marker'; n.nodeEl.appendChild(marker); if (r.role === 'entry') { const icon = marker.createSpan({ cls: 'cp-enter-icon' }); setIcon(icon, p.type==='link'?'link':'log-in');icon.setAttribute('aria-label',p.type==='link'?'Link 포탈':'입장 포탈'); } else setIcon(marker.createSpan({cls:'cp-exit-icon'}),'log-out'); marker.createSpan({ cls: 'cp-display-id', text: r.role==='exit'?'나가기 · '+p.displayId:p.displayId }); }
       const styled=r.role==='entry'&&p.type!=='link';
       n.nodeEl.classList.toggle('cp-large-entry',styled);
       let large=n.nodeEl.querySelector(':scope > .cp-large-icon');
       if(styled&&!large){large=n.nodeEl.createDiv({cls:'cp-large-icon',attr:{'aria-hidden':'true'}});setIcon(large,'log-in');}
       if(!styled)large?.remove();
       if(styled){const width=Math.max(1,n.width),height=Math.max(1,n.height),size=Math.max(8,Math.min(64,width*.20,height*.45)),gap=Math.max(4,Math.min(24,width*.07));n.nodeEl.style.setProperty('--cp-icon-size',size+'px');n.nodeEl.style.setProperty('--cp-icon-gap',gap+'px');}
-      const id = marker.querySelector('.cp-display-id'); if (id.textContent !== p.displayId) id.textContent = p.displayId;
+      const id = marker.querySelector('.cp-display-id'); const number=r.role==='exit'?'나가기 · '+p.displayId:p.displayId;if (id.textContent !== number) id.textContent = number;
       if(p.type==='link'){
         let filename=marker.querySelector('.cp-link-filename');
         if(!filename)filename=marker.createSpan({cls:'cp-link-filename'});
@@ -724,9 +743,10 @@ module.exports = class CanvasPortal extends Plugin {
     this.queue(s);
   }
   transition(s, r) {if(r.role==='entry')return this.enter(s,r.id);if(r.role==='exit'&&s.current===r.id)return this.leave(s);if(r.role==='exit'&&s.linkBack?.id===r.id)return this.leaveLink(s);}
+  // Never a portal: with one selected, the key that just entered would go deeper instead of back out.
   selectLeftmostCard(s){
     const cards=[...s.c.nodes.values()].filter(n=>{
-      const data=n.getData();return data.type!=='group'&&M.ref(data)?.role!=='exit';
+      const data=n.getData();return data.type!=='group'&&!M.ref(data);
     });
     cards.sort((a,b)=>a.x-b.x||a.y-b.y||String(a.id).localeCompare(String(b.id)));
     if(cards.length)s.c.selectOnly(cards[0]);else s.c.deselectAll();
@@ -934,7 +954,7 @@ module.exports = class CanvasPortal extends Plugin {
     s.lastPosition=this.positionState(s);s.detaching=true;
     clearTimeout(s.positionTimer);this.pendingPositions.set(s.v,s.lastPosition);
     s.deleteModal?.close();
-    this.cancelPreview(s);
+    this.cancelPreview(s);s.pathBar?.remove();s.pathBar=null;
     if (s.frame != null) cancelAnimationFrame(s.frame);
     s.observer?.disconnect(); window.removeEventListener('dblclick', s.doubleWindow, true);
     if (!closed) try {
