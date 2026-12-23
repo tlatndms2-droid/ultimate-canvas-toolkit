@@ -79,3 +79,28 @@ test('denied temporary write does not create directories or replace the original
   const io={...fs,writeFile:(async()=>{throw Object.assign(Error('write denied'),{code:'EACCES'});}) as typeof fs.writeFile,mkdir:(async()=>{creates++;}) as typeof fs.mkdir};
   await assert.rejects(queueJsonWrite(new Map(),target,target,'new',false,io),/write denied/);assert.equal(creates,0);assert.equal(await fs.readFile(target,'utf8'),'original');
 }));
+
+// Google Drive streaming can report end-of-file early right after a write.
+function shortReads(times:number) {
+  const state={reads:0};
+  const readFile=(async(file:any,...args:any[])=>{
+    const value=await (fs.readFile as any)(file,...args);
+    if(!String(file).endsWith('.tmp'))return value;
+    return state.reads++<times?value.slice(0,-1):value;
+  }) as typeof fs.readFile;
+  return {state,io:{...fs,readFile}};
+}
+
+test('a temporary short read on a streamed drive is checked again and saved',async()=>fixture(async target=>{
+  await fs.writeFile(target,'original');const {state,io}=shortReads(2);
+  await queueJsonWrite(new Map(),target,target,'new contents',true,io);
+  assert.equal(state.reads,3);assert.equal(await fs.readFile(target,'utf8'),'new contents');
+  assert.deepEqual(await fs.readdir(join(target,'..')),['library.json']);
+}));
+
+test('contents that never match are not saved and the original is kept',async()=>fixture(async target=>{
+  await fs.writeFile(target,'original');const {state,io}=shortReads(Infinity);
+  await assert.rejects(queueJsonWrite(new Map(),target,target,'new contents',true,io),/저장 검증 실패/);
+  assert.equal(state.reads,6);assert.equal(await fs.readFile(target,'utf8'),'original');
+  assert.deepEqual(await fs.readdir(join(target,'..')),['library.json']);
+}));

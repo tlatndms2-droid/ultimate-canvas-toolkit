@@ -8,7 +8,7 @@ import vm from 'node:vm';
 import {buildSync} from 'esbuild';
 
 const module={exports:{} as any};
-vm.runInNewContext(buildSync({entryPoints:['vendor/outliner/src/storage.ts'],bundle:true,format:'cjs',platform:'node',write:false}).outputFiles[0].text,{module,exports:module.exports,Buffer,crypto:{randomUUID},require:(id:string)=>{if(id==='fs')return {promises:fs};if(id==='path')return path;throw Error(id);}});
+vm.runInNewContext(buildSync({entryPoints:['vendor/outliner/src/storage.ts'],bundle:true,format:'cjs',platform:'node',write:false}).outputFiles[0].text,{module,exports:module.exports,Buffer,setTimeout,crypto:{randomUUID},require:(id:string)=>{if(id==='fs')return {promises:fs};if(id==='path')return path;throw Error(id);}});
 const SettingsFile=module.exports.SettingsFile;
 const store=(text='원래 내용')=>({version:1,canvases:{'검수.canvas':{snapshot:{nodes:[{id:'한글',text}],edges:[]}}},settings:{sort:'custom'}});
 async function fixture(fn:(dir:string)=>Promise<void>){const dir=await fs.mkdtemp(path.join(os.tmpdir(),'uct-storage-'));assert.ok(path.resolve(dir).startsWith(path.resolve(os.tmpdir())+path.sep));try{await fn(dir);}finally{await fs.rm(dir,{recursive:true,force:true});}}
@@ -48,4 +48,9 @@ test('Outliner does not advance its verified state after a failed rename',()=>fi
  const target=path.join(dir,'data.json'),raw=JSON.stringify(store());await fs.writeFile(target,raw);let fail=true;
  const io={...fs,rename:async(...args:any[])=>{if(fail)throw Error('disk failure');return (fs.rename as any)(...args);}};
  const file=new SettingsFile(dir,io);await file.load();await assert.rejects(file.save(store('새 내용')),/disk failure/);assert.equal(await fs.readFile(target,'utf8'),raw);fail=false;await file.save(store('새 내용'));assert.equal(await fs.readFile(target,'utf8'),JSON.stringify(store('새 내용')));assert.deepEqual(await fs.readdir(dir),['data.json']);
+}));
+test('Outliner checks a short temporary read again before giving up',()=>fixture(async dir=>{
+ const target=path.join(dir,'data.json');await fs.writeFile(target,JSON.stringify(store()));let reads=0;
+ const io={...fs,readFile:async(file:any,...args:any[])=>{const raw=await (fs.readFile as any)(file,...args);return String(file).endsWith('.tmp')&&reads++<2?raw.subarray(0,-1):raw;}};
+ const file=new SettingsFile(dir,io),changed=store('새 내용');await file.load();await file.save(changed);assert.equal(reads,3);assert.equal(await fs.readFile(target,'utf8'),JSON.stringify(changed));assert.deepEqual(await fs.readdir(dir),['data.json']);
 }));

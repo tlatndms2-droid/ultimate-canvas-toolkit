@@ -2,6 +2,7 @@ import {promises as fs} from 'fs';
 import {join} from 'path';
 import type {Store} from './model';
 import {SnapshotBytes} from './snapshot-bytes';
+import {readsBackAs} from '../../../src/verified-read';
 
 export function parseStore(raw:string):Store {
  const value=JSON.parse(raw);
@@ -23,7 +24,7 @@ export class SettingsFile {
  private same(a:Buffer|null,b:Buffer|null){return a===b||a!==null&&b!==null&&a.equals(b);}
  private async replace(name:string,raw:Buffer,expected?:Buffer|null){
   const target=join(this.dir,name),temp=target+'.'+crypto.randomUUID()+'.tmp';
-  try{await this.io.writeFile(temp,raw);if(!raw.equals(await this.io.readFile(temp)))throw Error('Settings temporary write verification failed');if(expected!==undefined&&!this.same(await this.read(name),expected))throw Error('Settings changed externally during save');await this.io.rename(temp,target);}
+  try{await this.io.writeFile(temp,raw);if(!await readsBackAs(()=>this.io.readFile(temp),saved=>raw.equals(saved)))throw Error('Settings temporary write verification failed');if(expected!==undefined&&!this.same(await this.read(name),expected))throw Error('Settings changed externally during save');await this.io.rename(temp,target);}
   finally{await this.io.unlink(temp).catch(()=>{});}
  }
  async load():Promise<{data:Store|null;recovered:boolean}>{

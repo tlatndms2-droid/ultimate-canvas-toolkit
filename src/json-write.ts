@@ -1,6 +1,7 @@
 import {promises as fs} from 'node:fs';
 import {dirname} from 'node:path';
 import {randomUUID} from 'node:crypto';
+import {readsBackAs} from './verified-read.ts';
 
 /** Compare after earlier writes finish; never trust a cached copy over disk. */
 export function queueJsonWrite(
@@ -24,7 +25,7 @@ export function queueJsonWrite(
         await io.mkdir(dirname(target), {recursive: true});
         await io.writeFile(temp, raw, 'utf8');
       }
-      if (await io.readFile(temp, 'utf8') !== raw) throw Error('저장 검증 실패');
+      if (!await readsBackAs(() => io.readFile(temp, 'utf8'), saved => saved === raw)) throw Error('저장 검증 실패');
       await io.rename(temp, target);
       committed = true;
     } finally {
