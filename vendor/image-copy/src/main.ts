@@ -1,6 +1,7 @@
 import { Plugin, Notice, Menu, FileSystemAdapter, TFile } from 'obsidian';
 import { execFile } from 'node:child_process';
-import { access } from 'node:fs/promises';
+import { access, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { isImage, copyWithoutOverwrite } from './files';
 
@@ -48,10 +49,14 @@ export default class CanvasImageCopy extends Plugin {
     menu.addItem(item=>item.setTitle(SAVE).setIcon('folder-down').onClick(()=>void this.run('save',canvas)));
   }
   private async clipboard(files:string[]) {
-    const encoded=Buffer.from(JSON.stringify(files),'utf8').toString('base64');
-    const script=`$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.Windows.Forms; $files=ConvertFrom-Json ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${encoded}'))); $list=New-Object System.Collections.Specialized.StringCollection; foreach($file in $files){[void]$list.Add($file)}; [Windows.Forms.Clipboard]::SetFileDropList($list)`;
-    const exe=path.join(process.env.SystemRoot || 'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
-    await new Promise<void>((resolve,reject)=>execFile(exe,['-NoProfile','-NonInteractive','-STA','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],{windowsHide:true,timeout:15000},error=>error?reject(error):resolve()));
+    // The list travels in a file: on the command line about a hundred paths already exceed the Windows limit.
+    const folder=await mkdtemp(path.join(tmpdir(),'uct-image-copy-')),list=path.join(folder,'files.json');
+    try {
+      await writeFile(list,JSON.stringify(files),'utf8');
+      const script=`$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.Windows.Forms; $files=ConvertFrom-Json ([IO.File]::ReadAllText([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(list,'utf8').toString('base64')}')))); $list=New-Object System.Collections.Specialized.StringCollection; foreach($file in $files){[void]$list.Add($file)}; [Windows.Forms.Clipboard]::SetFileDropList($list)`;
+      const exe=path.join(process.env.SystemRoot || 'C:\\Windows','System32','WindowsPowerShell','v1.0','powershell.exe');
+      await new Promise<void>((resolve,reject)=>execFile(exe,['-NoProfile','-NonInteractive','-STA','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],{windowsHide:true,timeout:15000},error=>error?reject(error):resolve()));
+    } finally {await rm(folder,{recursive:true,force:true});}
   }
   private async run(mode:'copy'|'save',canvas:Canvas) {
     if(this.busy) {new Notice('이미지 처리 중입니다. 잠시 기다려 주세요.');return;}
