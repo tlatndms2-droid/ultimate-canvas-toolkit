@@ -44,13 +44,14 @@ export class TextPromptModal extends Modal {
 }
 
 export class ConfirmDeleteModal extends Modal {
-  constructor(app: App, private readonly names: string[], private readonly onConfirm: () => void) { super(app); }
+  constructor(app: App, private readonly names: string[], private readonly onlyCopies: number, private readonly onConfirm: () => void) { super(app); }
   onOpen(): void {
     this.contentEl.addClass("canvas-palette", "cp-confirm-modal");
     this.contentEl.createEl("h2", { text: "Mini 자료를 삭제할까요?" });
     const shown = this.names.slice(0, 5).map((name) => `“${name}”`).join(", ");
     this.contentEl.createEl("p", { text: this.names.length > 5 ? `${shown} 외 ${this.names.length - 5}개` : shown });
-    this.contentEl.createEl("p", { text: `Mini에서 ${this.names.length}개를 삭제합니다. 볼트의 원본 파일과 캔버스 카드는 지워지지 않습니다.` });
+    this.contentEl.createEl("p", { text: `Mini에서 ${this.names.length}개를 삭제합니다. 볼트의 원본 파일과 캔버스에 있는 카드는 지워지지 않습니다.` });
+    if (this.onlyCopies > 0) this.contentEl.createEl("p", { cls: "mod-warning", text: `잘라낸 자료 ${this.onlyCopies}개는 Mini에만 있는 유일본입니다. 삭제하면 캔버스에도 남아 있지 않습니다.` });
     const actions = this.contentEl.createDiv({ cls: "cp-modal-actions" });
     actions.createEl("button", { text: "취소" }).addEventListener("click", () => this.close());
     actions.createEl("button", { text: "삭제", cls: "mod-warning" }).addEventListener("click", () => { this.onConfirm(); this.close(); });

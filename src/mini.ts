@@ -5,6 +5,7 @@ import {itemKind,kindIcons,isCutBundle} from './item-kind';
 import {openItemPreview} from './item-preview';
 import {MiniBackup} from './backup';
 import {openSourceRelink} from './source-relink';
+import {undoNotice} from './undo-notice';
 import {beginMiniPointerDrag} from './mini-pointer-drag';
 import {ThumbnailCache,thumbnailCacheDirectory} from './thumbnail-cache';
 const {PreviewService}=require('../vendor/palette/src/preview/preview-service');
@@ -190,7 +191,15 @@ export class UctMini {
   private dropFolderBeside(id:string,targetId:string,side:'before'|'after'){if(!id||id===targetId)return;if(placeFolder(this.root.library,id,targetId,side))this.showThenSave();else new Notice('폴더를 자기 하위 폴더 옆으로는 옮길 수 없습니다.');}
   private dropFolder(id:string,parentId:string|null){if(!id||id===parentId||this.root.library.folders.find(f=>f.id===id)?.parentId===parentId)return;if(moveFolder(this.root.library,id,parentId)){if(parentId){this.collapsed.delete(parentId);this.root.library.ui.collapsedFolders=[...this.collapsed];}this.showThenSave();}else if(parentId)new Notice('폴더를 자기 안이나 하위 폴더 안으로는 옮길 수 없습니다.');}
   private newFolder(parentId:string|null){new TextPromptModal(this.root.app,parentId?'하위 폴더 만들기':'새 Storage 폴더','',(name:string)=>{this.root.library.folders.push({id:uid(),name,parentId});void this.root.saveLibrary();}).open();}
-  private deleteSelected(){const ids=[...this.selected];if(!ids.length)return;new ConfirmDeleteModal(this.root.app,ids.map(id=>this.root.library.items[id]?.displayTitle??'이름 없는 자료'),()=>{for(const id of ids)delete this.root.library.items[id];this.selected=[];this.focus=null;void this.root.saveLibrary();}).open();}
+  private deleteSelected(){
+    const removed=this.selected.map(id=>this.root.library.items[id]).filter((item):item is StoredItem=>!!item);if(!removed.length)return;
+    new ConfirmDeleteModal(this.root.app,removed.map(item=>item.displayTitle),removed.filter(item=>item.cutFromCanvas).length,()=>{
+      for(const item of removed)delete this.root.library.items[item.id];this.selected=[];this.focus=null;void this.root.saveLibrary();
+      undoNotice(`Mini 자료 ${removed.length}개를 삭제했습니다.`,()=>this.restoreItems(removed));
+    }).open();
+  }
+  /** A folder may have been deleted in the meantime; its items then come back in 미분류, as they would have moved there. */
+  private restoreItems(items:StoredItem[]){const lib=this.root.library,folders=new Set(lib.folders.map(f=>f.id));for(const item of items){if(item.folderId!==null&&!folders.has(item.folderId))item.folderId='unclassified';lib.items[item.id]=item;}void this.root.saveLibrary();}
   private dragWindow(handle:HTMLElement){handle.onpointerdown=e=>{if(e.button!==0||(e.target as HTMLElement).closest('button'))return;e.preventDefault();const panel=this.panel!;const box=panel.getBoundingClientRect(),x=e.clientX,y=e.clientY;const move=(ev:PointerEvent)=>{panel.style.left=Math.max(0,Math.min(window.innerWidth-panel.offsetWidth-8,box.left+ev.clientX-x))+'px';panel.style.top=Math.max(0,Math.min(window.innerHeight-panel.offsetHeight-8,box.top+ev.clientY-y))+'px';};const up=()=>{document.removeEventListener('pointermove',move);document.removeEventListener('pointerup',up);this.rememberGeometry();};document.addEventListener('pointermove',move);document.addEventListener('pointerup',up);};}
   private async preview(host:HTMLElement,item:StoredItem,compact:boolean,generation:number){
     let thumbnailKey:string|undefined;
