@@ -14,8 +14,8 @@ import { SelectionHistory } from './selection-history';
 import { SizeController } from './size';
 import { NavigationController, nearestCard } from './navigation';
 type Canvas = any;
-interface Settings { arrangeRange:number; arrangeDepth:number; mode: 'create'|'connect'; width: number|null; height:number|null; gap:number; origins:Record<string,string>;resizeStep:number;swapTolerance:number;panDuration:number;panStep:number;zoomStepPercent:number;followCaret:boolean;editMinZoom:number;autoFocusOnEdit:boolean;managerSize:{width:number;height:number}|null }
-const settingDefaults={arrangeRange:3,arrangeDepth:1,mode:'create' as const,width:null as number|null,height:null as number|null,gap:100,resizeStep:20,swapTolerance:40,panDuration:250,panStep:60,zoomStepPercent:(2**0.1-1)*100,followCaret:true,editMinZoom:100,autoFocusOnEdit:true};
+interface Settings { arrangeRange:number; arrangeDepth:number; mode: 'create'|'connect'; width: number|null; height:number|null; gap:number; origins:Record<string,string>;resizeStep:number;swapTolerance:number;panDuration:number;panStep:number;zoomStepPercent:number;followCaret:boolean;editMinZoom:number;autoFocusOnEdit:boolean;deleteKey:boolean;managerSize:{width:number;height:number}|null }
+const settingDefaults={arrangeRange:3,arrangeDepth:1,mode:'create' as const,width:null as number|null,height:null as number|null,gap:100,resizeStep:20,swapTolerance:40,panDuration:250,panStep:60,zoomStepPercent:(2**0.1-1)*100,followCaret:true,editMinZoom:100,autoFocusOnEdit:true,deleteKey:true};
 interface Hold { key:string; timer:number; canvas:Canvas; anchor:string; consumed:boolean }
 interface MenuState { el:HTMLElement; values:string[]; index:number; kind:'mode'|'source'; canvas:Canvas; anchor:string }
 export default class CanvasMindmap extends Plugin {
@@ -150,7 +150,7 @@ export default class CanvasMindmap extends Plugin {
  private clearLinkMenu(){this.linkMenu?.el.remove();this.linkMenu=null;}
  private showLinkMenu(c:Canvas,anchor:string,ids:string[]){
   this.clearLinkMenu();const el=document.body.createDiv({cls:'canvas-mindmap-menu canvas-mindmap-link-menu'});el.setAttribute('role','listbox');
-  const data:CanvasData=c.getData();const labels=ids.length?ids.map(id=>{const edge=data.edges.find(e=>e.id===id)!;const other=data.nodes.find(n=>n.id===(edge.fromNode===anchor?edge.toNode:edge.fromNode));return (edge.fromNode===anchor?'→ ':'← ')+String(other?.text||other?.file||'Untitled').split('\n')[0]+(edge.label?' · '+edge.label:'');}):['A · Connect','D · Disconnect all','S · Reverse direction'];
+  const data:CanvasData=c.getData();const labels=ids.length?ids.map(id=>{const edge=data.edges.find(e=>e.id===id)!;const other=data.nodes.find(n=>n.id===(edge.fromNode===anchor?edge.toNode:edge.fromNode));return (edge.fromNode===anchor?'→ ':'← ')+String(other?.text||other?.file||'제목 없음').split('\n')[0]+(edge.label?' · '+edge.label:'');}):['A · 연결','D · 연결 모두 해제','S · 연결 방향 전환'];
   labels.forEach((text,i)=>{const row=el.createDiv({cls:'canvas-mindmap-option',text});row.title=text;row.classList.toggle('is-selected',ids.length>0&&i===0);});this.linkMenu={el,c,anchor,ids,index:0};this.positionLinkMenu();
  }
  private positionLinkMenu(){const m=this.linkMenu;if(!m)return;const n=this.selected(m.c);if(this.current()!==m.c||!n||n.id!==m.anchor||n.isEditing){this.clearLinkMenu();return;}const r=n.nodeEl.getBoundingClientRect();m.el.style.left=Math.max(8,Math.min(innerWidth-m.el.offsetWidth-8,r.right-m.el.offsetWidth))+'px';m.el.style.top=Math.max(8,r.top-m.el.offsetHeight-8)+'px';}
@@ -159,7 +159,7 @@ export default class CanvasMindmap extends Plugin {
  private reverseEdge(c:Canvas,id:string){this.clearLinkMenu();const before:CanvasData=c.getData();if(!before.edges.some(e=>e.id===id))return;const after={...before,edges:before.edges.map(e=>e.id===id?{...e,fromNode:e.toNode,toNode:e.fromNode,fromSide:e.toSide,toSide:e.fromSide}:e)};this.selections.observe(c);this.selections.capture(c);c.requestPushHistory.cancel?.();c.pushHistory(before);const history={data:[...c.history.data],current:c.history.current};try{c.setData(after);this.selections.capture(c);c.requestSave(false);}catch(error){c.importData(before,true);c.data=before;c.history.data=history.data;c.history.current=history.current;c.updateHistoryUI();c.requestSave(false);new Notice('연결 방향을 바꾸지 못했습니다. 기존 연결을 복원했습니다.');console.error(error);}}
  private clearConnectHint(){this.connectHeld=null;this.connectHint?.remove();this.connectHint=null;}
  private showConnectHint(){
-  if(!this.connectHint){this.connectHint=document.body.createDiv({cls:'canvas-mindmap-menu canvas-mindmap-connect-hint'});this.connectHint.setAttribute('role','status');this.connectHint.createDiv({cls:'canvas-mindmap-option',text:'Press an arrow key'});}
+  if(!this.connectHint){this.connectHint=document.body.createDiv({cls:'canvas-mindmap-menu canvas-mindmap-connect-hint'});this.connectHint.setAttribute('role','status');this.connectHint.createDiv({cls:'canvas-mindmap-option',text:'방향키를 누르세요'});}
   this.positionConnectHint();
  }
  private positionConnectHint(){
@@ -221,6 +221,8 @@ export default class CanvasMindmap extends Plugin {
  private selected(c:Canvas){const s=[...c.selection] as any[];return s.length===1&&c.nodes.has(s[0].id)&&s[0].getData().type!=='group'?s[0]:null;}
  private initializeDimensions(c:Canvas){const d=c.config?.defaultTextNodeDimensions;if(d&&Number.isFinite(d.width)&&Number.isFinite(d.height)&&(this.settings.width===null||this.settings.height===null)){this.settings.width??=d.width;this.settings.height??=d.height;void this.persist();}}
  private canUseCardCommand(c:Canvas,allowEditing=false){const active=document.activeElement;return c&&!c.readonly&&(allowEditing||![...c.nodes.values()].some((n:any)=>n.isEditing))&&!active?.closest('.modal-container')&&(!active?.closest('input,textarea,[contenteditable="true"]')||(allowEditing&&!!active.closest('.canvas-node')))&&!document.querySelector('.menu');}
+ /** Physical-key matching stands in for a command only while its default hotkey has not been reassigned. */
+ private usesDefaultHotkey(command:string){return (this.app as any)?.hotkeyManager?.getHotkeys?.(this.manifest.id+':'+command)===undefined;}
  private stop(e:KeyboardEvent){e.preventDefault();e.stopImmediatePropagation();}
  private mediaKey(e:KeyboardEvent,c:Canvas){
   if(e.key!=='Enter'||e.ctrlKey||e.shiftKey||e.altKey||e.metaKey||e.isComposing||c.readonly||this.menu||this.linkMenu)return false;
@@ -291,25 +293,25 @@ export default class CanvasMindmap extends Plugin {
   const frame=target?.ownerDocument?.defaultView?.frameElement;
   const insideCard=[...c.nodes.values()].some((node:any)=>node.isEditing&&(node.nodeEl.contains(target)||(frame&&node.nodeEl.contains(frame))));
   if(input&&!insideCard)return;
-  if(e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&(e.code==='KeyR'||e.code==='KeyM')&&this.canUseCardCommand(c,true)){
+  if(e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&(e.code==='KeyR'||e.code==='KeyM')&&this.usesDefaultHotkey(e.code==='KeyR'?'toggle-auto-resize':'card-context-menu')&&this.canUseCardCommand(c,true)){
    this.stop(e);if(e.repeat)return;if(this.altTap)this.altTap.clean=false;this.reset();
    if(e.code==='KeyR')void this.sizes.fitSelection(c).catch(console.error);else if(c.selection.size)this.openCardContext(c);return;
   }
   if(this.toolbarKey(e,c))return;
   if(this.mediaKey(e,c))return;
   // Match physical keys before Obsidian's character-based hotkeys (ㅁ/ㄴ in Korean).
-  if(!editing&&!input&&n&&e.ctrlKey&&e.shiftKey&&!e.altKey&&!e.metaKey&&(e.code==='KeyA'||e.code==='KeyS')){
+  if(!editing&&!input&&n&&e.ctrlKey&&e.shiftKey&&!e.altKey&&!e.metaKey&&(e.code==='KeyA'||e.code==='KeyS')&&this.usesDefaultHotkey(e.code==='KeyA'?'connect-direction':'reverse-connection')){
    this.stop(e);if(e.repeat||this.handledConnectionEvents.has(e))return;
    if(e.code==='KeyA'){this.reset();this.sizes.finish();this.connectHeld=c;this.showConnectHint();}
    else this.openReverse(c);
    return;
   }
-  if(!editing&&!input&&!this.menu&&!this.linkMenu&&!e.ctrlKey&&!e.shiftKey&&!e.altKey&&!e.metaKey&&(e.code==='KeyX'||e.key.toLowerCase()==='x')){
+  if(this.settings.deleteKey&&!editing&&!input&&!this.menu&&!this.linkMenu&&!e.ctrlKey&&!e.shiftKey&&!e.altKey&&!e.metaKey&&(e.code==='KeyX'||e.key.toLowerCase()==='x')){
    const cards=[...c.selection].filter((item:any)=>c.nodes.has(item.id));if(!cards.length)return;
    this.stop(e);if(e.repeat)return;this.reset();this.clearConnectHint();this.sizes.finish();this.selections.observe(c);this.selections.capture(c);
    c.requestPushHistory.cancel?.();c.pushHistory(c.getData());for(const card of cards)c.removeNode(card);c.deselectAll();c.pushHistory(c.getData());c.requestSave(false);return;
   }
-  if(e.code==='KeyL'&&!editing&&e.ctrlKey&&e.shiftKey&&!e.altKey&&!e.metaKey&&c.selection.size){this.stop(e);if(this.shouldRunConnectionCommand(e))this.arrange(c);return;}
+  if(e.code==='KeyL'&&!editing&&e.ctrlKey&&e.shiftKey&&!e.altKey&&!e.metaKey&&c.selection.size&&this.usesDefaultHotkey('arrange-connected')){this.stop(e);if(this.shouldRunConnectionCommand(e))this.arrange(c);return;}
   this.sizes.observe(c);this.selections.observe(c);this.editorCamera.observe(c);
   if(this.linkMenuKey(e,c)||this.connectionKey(e,c))return;
   if(!editing&&n&&e.ctrlKey&&e.shiftKey&&!e.altKey&&!e.metaKey&&(e.key==='Control'||e.key==='Shift')){if(!e.repeat){this.reset();this.linkTimer=window.setTimeout(()=>{this.linkTimer=null;if(this.current()===c&&this.selected(c)?.id===n.id&&!n.isEditing)this.showLinkMenu(c,n.id,[]);},500);}return;}
@@ -371,8 +373,8 @@ export default class CanvasMindmap extends Plugin {
  private openMenu(kind:'mode'|'source',c:Canvas,anchor:string){
   const candidates=sources(c.getData(),anchor);if(kind==='source'&&(this.settings.mode!=='connect'||!candidates.length))return;
   const values=kind==='mode'?['create','connect']:candidates.map(n=>n.id),current=kind==='mode'?this.settings.mode:this.settings.origins[(this as any).uctSpaceKey?.(c.view.file.path,c.view)??c.view.file.path];
-  const el=document.body.createDiv({cls:'canvas-mindmap-menu'});el.setAttribute('role','listbox');el.setAttribute('aria-label',kind==='mode'?'Creation mode':'Connection source');
-  values.forEach((value,index)=>{const label=kind==='mode'?(value==='create'?'Create':'Create & Connect'):(candidates[index].text||String(candidates[index].file||'Untitled')).split('\n')[0];const row=el.createDiv({cls:'canvas-mindmap-option',text:label});row.setAttribute('role','option');row.title=label;});
+  const el=document.body.createDiv({cls:'canvas-mindmap-menu'});el.setAttribute('role','listbox');el.setAttribute('aria-label',kind==='mode'?'생성 모드':'연결 출발점');
+  values.forEach((value,index)=>{const label=kind==='mode'?(value==='create'?'일반 생성':'연결 생성'):(candidates[index].text||String(candidates[index].file||'제목 없음')).split('\n')[0];const row=el.createDiv({cls:'canvas-mindmap-option',text:label});row.setAttribute('role','option');row.title=label;});
   this.menu={el,values,index:Math.max(0,values.indexOf(current)),kind,canvas:c,anchor};this.paintMenu();this.positionMenu();
  }
  private paintMenu(){if(!this.menu)return;[...this.menu.el.children].forEach((el,i)=>{el.classList.toggle('is-selected',i===this.menu!.index);el.setAttribute('aria-selected',String(i===this.menu!.index));});}
@@ -415,13 +417,14 @@ class CreationSettings extends PluginSettingTab {
   row.addSlider(slider=>{slider.setLimits(Math.min(min,current),Math.max(max,current),step).setValue(current).onChange(async n=>{this.plugin.settings[key]=n;value.textContent=`${Number(n.toFixed(2))}${unit}`;await this.plugin.persist();});slider.sliderEl.setAttribute('aria-label',label);});
   this.resetButton(row,key);
  }
- display(){this.containerEl.empty();this.containerEl.createEl('h2',{text:'Canvas Mindmap'});this.containerEl.createEl('h3',{text:'카드 생성'});
+ display(){this.containerEl.empty();this.containerEl.createEl('h2',{text:'Mindmap'});this.containerEl.createEl('h3',{text:'카드 생성'});
   this.resetButton(new Setting(this.containerEl).setName('생성 모드').setDesc('모든 캔버스에 적용하며 마지막 선택을 저장합니다.').addDropdown(d=>d.addOption('create','일반 생성').addOption('connect','연결 생성').setValue(this.plugin.settings.mode).onChange(async value=>{this.plugin.settings.mode=value as Settings['mode'];await this.plugin.persist();})),'mode');
   for(const [key,label] of [['width','새 카드 기본 너비'],['height','새 카드 기본 높이'],['gap','카드 사이 간격'],['resizeStep','크기 조절 단위'],['swapTolerance','위치 교환 시 가로 정렬 허용 오차']] as const){
    if(key==='resizeStep')this.containerEl.createEl('h3',{text:'카드 크기'});
    this.resetButton(new Setting(this.containerEl).setName(label).setDesc('캔버스 기준 픽셀(px)').addText(text=>text.setPlaceholder('Obsidian 기본값').setValue(String(this.plugin.settings[key]??'')).onChange(async value=>{const n=Number(value);if(!value.trim()||!Number.isFinite(n)||(['gap','swapTolerance'].includes(key)?n<0:n<=0))return;this.plugin.settings[key]=n;await this.plugin.persist();})),key);
   }
   new Setting(this.containerEl).setName('선택한 카드 내용에 맞추기').setDesc('선택 중 또는 편집 중 Alt+R을 누르면 선택한 텍스트 카드 각각의 크기를 맞춥니다. 자동 실행하지 않으며 단축키 설정에서 키를 바꿀 수 있습니다.');
+  this.resetButton(new Setting(this.containerEl).setName('X 키로 선택 카드 삭제').setDesc('켜면 캔버스에서 X를 눌러 선택한 카드를 확인 없이 지웁니다. Ctrl+Z로 되돌릴 수 있습니다. 끄면 X는 아무 일도 하지 않습니다.').addToggle(toggle=>toggle.setValue(this.plugin.settings.deleteKey).onChange(async value=>{this.plugin.settings.deleteKey=value;await this.plugin.persist();})),'deleteKey');
   this.containerEl.createEl('h3',{text:'카드 정렬'});
   this.cameraSlider('arrangeDepth','정렬 연결 단계','Ctrl+Shift+L: 선택한 모든 카드에서 연결을 따라 포함할 범위입니다. 1단계는 바로 연결된 카드, 2단계는 그다음 카드까지 포함합니다. 기본 1단계.',1,10,1,'단계');
   this.cameraSlider('arrangeRange','정렬 거리 범위','낮을수록 가까운 카드끼리, 높을수록 멀리 떨어진 카드까지 같은 묶음으로 정렬합니다. 연결 단계 안의 카드에 적용하며, 기본 3단계는 기존 거리 기준입니다.',1,5,1,'단계');
@@ -433,7 +436,7 @@ class CreationSettings extends PluginSettingTab {
   this.resetButton(new Setting(this.containerEl).setName('입력 줄 따라가기').setDesc('편집 중 줄바꿈 시 입력 줄을 화면 중앙으로 이동합니다. 가로 위치는 따라가지 않습니다.').addToggle(toggle=>toggle.setValue(this.plugin.settings.followCaret).onChange(async value=>{this.plugin.settings.followCaret=value;await this.plugin.persist();})),'followCaret');
   this.cameraSlider('panDuration','화면 이동 시간','값이 클수록 천천히 이동합니다. 기본 250ms.',0,2000,10,'ms');
   this.containerEl.createEl('h3',{text:'단축키'});
-  new Setting(this.containerEl).setName('Obsidian 단축키 설정').setDesc('명령으로 등록된 단축키를 확인하거나 변경합니다.').addButton(b=>b.setButtonText('단축키 설정 열기').onClick(()=>{const settings=(this.app as any).setting;settings.openTabById('hotkeys');const tab=settings.activeTab;tab?.searchComponent?.setValue('Canvas Mindmap');tab?.updateHotkeyVisibility?.();}));
+  new Setting(this.containerEl).setName('Obsidian 단축키 설정').setDesc('명령으로 등록된 단축키를 확인하거나 변경합니다.').addButton(b=>b.setButtonText('단축키 설정 열기').onClick(()=>{const settings=(this.app as any).setting;settings.openTabById('hotkeys');const tab=settings.activeTab;tab?.searchComponent?.setValue('UCT Mindmap');tab?.updateHotkeyVisibility?.();}));
   this.containerEl.createEl('h3',{text:'설정 백업 및 복원'});
   const transfer=new SettingsTransfer(this.plugin,()=>this.display());
   new Setting(this.containerEl).setName('설정만 백업·복원').setDesc('이 설정창의 설정값만 포함합니다. 사용자 색상, 연결 출발점, 캔버스·노트·Undo 기록은 제외합니다.').addButton(b=>b.setButtonText('설정 백업').onClick(()=>void transfer.backup())).addButton(b=>b.setButtonText('설정 복원').onClick(()=>void transfer.restore()));

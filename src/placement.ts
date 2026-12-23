@@ -63,7 +63,7 @@ export class MiniPlacement {
   cancel(){this.generation++;this.preparation?.cancel();this.images?.dispose();this.images=undefined;this.fitted.clear();this.preparedItems.clear();this.overlay?.remove();this.overlay=null;this.ids=[];this.parts=[];this.context=null;this.point=null;this.collisionNodes=[];this.contextKey="";if(!this.busy)this.root.mini.flushDeferredRefresh?.();}
   private fitImages(){
     let changed=false;
-    for(const part of this.parts){const size=this.images?.sizes.get(part.item.id);if(!size||this.fitted.has(part.item.id)||part.nodes.length!==1)continue;const node=part.nodes[0];if(node.type!=='file')continue;const fit=fittedImageSize(node.width,node.height,size);node.width=part.width=Math.max(1,fit.width);node.height=part.height=Math.max(1,fit.height);this.fitted.add(part.item.id);changed=true;}
+    for(const part of this.parts){const size=this.images?.sizes.get(part.item.id);if(!size||part.item.cardSize||this.fitted.has(part.item.id)||part.nodes.length!==1)continue;const node=part.nodes[0];if(node.type!=='file')continue;const fit=fittedImageSize(node.width,node.height,size);node.width=part.width=Math.max(1,fit.width);node.height=part.height=Math.max(1,fit.height);this.fitted.add(part.item.id);changed=true;}
     if(!changed)return;let y=0,index=0;
     for(const part of this.parts){part.y=y;y+=part.height+48;for(const node of part.nodes){const el=this.overlay?.children[index++] as HTMLElement|undefined;if(el)Object.assign(el.style,{left:(node.x+part.x)+'px',top:(node.y+part.y)+'px',width:node.width+'px',height:node.height+'px'});}}
     this.collisionNodes=this.parts.flatMap(p=>p.nodes.map(n=>({...n,x:n.x+p.x,y:n.y+p.y})));

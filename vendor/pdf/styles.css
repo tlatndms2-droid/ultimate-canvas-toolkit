@@ -28,6 +28,7 @@
 .cpv-page-row:last-child { margin-bottom: 0; }
 .cpv-page { position: relative; flex-shrink: 0; background: white; box-shadow: 0 1px 5px #0002; overflow: hidden; }
 .cpv-page canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.cpv-page .textLayer, .cpv-page .textLayer * { user-select: text; }
 .cpv-page-placeholder { position: absolute; inset: 0; display: grid; place-items: center; color: #aaa; font-size: 14px; }
 .cpv-page-ready .cpv-page-placeholder { display: none; }
 .cpv-page-error { position: absolute; inset: 0; display: grid; place-items: center; color: #a33; background: white; }

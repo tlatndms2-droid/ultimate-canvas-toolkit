@@ -1,12 +1,14 @@
 import {canInsertFile} from './file-insert-data';
 import {MediaKind,mediaExtensions,mediaTitles,PdfPreviews} from './media-previews';
-import {creationGroup,creationGroups} from './image-date-groups';
+import {compareByDate,creationGroup,creationGroups} from './image-date-groups';
 import {App,Modal,Setting,TFile,FuzzySuggestModal} from 'obsidian';
 type Kind='md'|'canvas'|MediaKind;
-const kinds:Kind[]=['md','canvas','image','pdf','video','audio'],labels=['Markdown','Canvas','Image','PDF','Video','Audio'];
+const kinds:Kind[]=['md','canvas','image','pdf','video','audio'],labels=['Markdown','Canvas','이미지','PDF','영상','음악'];
 export class FileInsertMenu{
  private menu:HTMLElement|null=null;private canvas:any;private anchor='';private index=0;private picker:Modal|null=null;
  constructor(private app:App,private commit:(c:any,id:string,file:TFile)=>void,private current:()=>any,register:(fn:()=>void)=>void){register(()=>this.close());const outside=(e:PointerEvent)=>{if(this.menu&&!this.menu.contains(e.target as Node))this.closeMenu()};document.addEventListener('pointerdown',outside,true);register(()=>document.removeEventListener('pointerdown',outside,true));}
+ /** While the menu is open it owns the keyboard; the UCT Enter handler asks this before opening an editor. */
+ get isOpen(){return !!this.menu;}
  private closeMenu(){this.menu?.remove();this.menu=null;}
  close(){this.closeMenu();this.picker?.close();this.picker=null;}
  toggle(c:any,n:any){if(this.menu){this.close();return;}this.close();this.canvas=c;this.anchor=n.id;this.index=0;this.menu=document.body.createDiv({cls:'canvas-mindmap-menu cm-file-menu',attr:{role:'menu','aria-label':'파일 넣기'}});labels.forEach((label,i)=>{const row=this.menu!.createDiv({cls:'canvas-mindmap-option',text:label,attr:{role:'menuitem'}});row.onclick=()=>{this.index=i;this.choose()}});this.paint();this.observe();}
@@ -30,13 +32,13 @@ class MediaPicker extends Modal{
  onOpen(){this.setTitle(mediaTitles[this.kind]+' 선택');this.modalEl.addClass('cm-file-picker');this.enableResize();this.search=this.contentEl.createEl('input',{cls:'cm-file-search',attr:{type:'search',placeholder:'파일명 또는 폴더 검색','aria-label':'파일 검색'}});
  const controls=this.contentEl.createDiv({cls:'cm-image-controls'});const sizeLabel=controls.createEl('label',{text:'썸네일 크기 '});const size=sizeLabel.createEl('input',{attr:{type:'range',min:'90',max:'240',step:'10',value:'140','aria-label':'썸네일 크기'}});if(this.kind==='audio')sizeLabel.hidden=true;
  const sortLabel=controls.createEl('label',{text:'정렬 '});const sort=sortLabel.createEl('select',{attr:{'aria-label':'파일 정렬'}});for(const [value,text] of [['mtime-desc','수정일 · 최신순'],['mtime-asc','수정일 · 오래된순'],['ctime-desc','생성일 · 최신순'],['ctime-asc','생성일 · 오래된순']])sort.createEl('option',{text,value});sort.value=this.sort;
- this.contentEl.createDiv({cls:'cm-media-help',text:'방향키로 선택 · Enter로 카드에 넣기 · Ctrl+Enter 또는 클릭으로 미리보기'});
+ this.contentEl.createDiv({cls:'cm-media-help',text:'방향키로 선택 · Enter로 카드에 넣기 · Ctrl+Enter 또는 클릭으로 미리보기 · 미리보기의 “카드에 넣기”로도 넣을 수 있습니다'});
  this.list=this.contentEl.createDiv({cls:'cm-file-results '+(this.kind==='audio'?'cm-audio-results':'cm-image-results'),attr:{role:'listbox','aria-label':mediaTitles[this.kind]+' 목록'}});
  size.oninput=()=>this.list.style.setProperty('--cm-thumbnail-size',size.value+'px');sort.onchange=()=>{this.sort=sort.value;this.render()};this.files=this.app.vault.getFiles().filter(f=>mediaExtensions[this.kind].has(f.extension.toLowerCase()));this.search.oninput=()=>this.render();new Setting(this.contentEl).addButton(b=>b.setButtonText('취소').onClick(()=>this.close()));this.render();this.search.focus();}
  private stopThumbnails(){this.observer?.disconnect();this.observer=null;this.pdf?.dispose();this.pdf=null;for(const video of this.list?.querySelectorAll('video')||[]){video.pause();video.removeAttribute('src');video.load();}}
  private render(){
   this.stopThumbnails();const selected=this.matches[this.index]?.path,query=this.search.value.trim().toLocaleLowerCase();const field=this.sort.startsWith('ctime')?'ctime':'mtime',sign=this.sort.endsWith('asc')?1:-1,now=new Date();
-  this.matches=this.files.filter(f=>f.path.toLocaleLowerCase().includes(query)).sort((a,b)=>creationGroup(a.stat.ctime,now)-creationGroup(b.stat.ctime,now)||sign*(a.stat[field]-b.stat[field])||a.path.localeCompare(b.path));this.index=Math.max(0,this.matches.findIndex(f=>f.path===selected));this.list.empty();
+  this.matches=this.files.filter(f=>f.path.toLocaleLowerCase().includes(query)).sort((a,b)=>compareByDate(a,b,field,sign,now));this.index=Math.max(0,this.matches.findIndex(f=>f.path===selected));this.list.empty();
   if(!this.matches.length){this.list.createDiv({text:'표시할 파일이 없습니다.'});return;}
   this.pdf=new PdfPreviews(this.app);const jobs=new Map<Element,()=>void>();
   this.observer=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting){this.observer?.unobserve(entry.target);jobs.get(entry.target)?.();jobs.delete(entry.target);}},{root:this.list,rootMargin:'100px'});
@@ -78,20 +80,21 @@ class MediaPicker extends Modal{
   }
  }
 
- private openPreview(file?:TFile,play=false){if(!file||this.preview)return;this.preview=new MediaPreview(this.app,this.kind,file,()=>{this.preview=null;if(this.list.isConnected){this.list.querySelectorAll<HTMLElement>('.cm-file-result')[this.index]?.focus();}},play);this.preview.open();}
+ private openPreview(file?:TFile,play=false){if(!file||this.preview)return;this.preview=new MediaPreview(this.app,this.kind,file,()=>{this.preview=null;if(this.list.isConnected){this.list.querySelectorAll<HTMLElement>('.cm-file-result')[this.index]?.focus();}},play,()=>{this.chosen(file);this.close();});this.preview.open();}
  onClose(){this.resizeCleanup?.();this.preview?.close();this.preview=null;this.stopThumbnails();this.contentEl.empty();this.closed();}
 }
 export class MediaPreview extends Modal{
  private pdf:PdfPreviews|null=null;private player:HTMLMediaElement|null=null;
  private focusFrame:number|null=null;
  private playbackListener=(e:KeyboardEvent)=>this.playbackKey(e);
- constructor(app:App,private kind:MediaKind,private file:TFile,private closed:()=>void,private autoPlay=false){super(app);this.scope.register(['Ctrl'],'Enter',e=>{if(e.isComposing)return;e.preventDefault();e.stopPropagation();if(!e.repeat)this.close();return false;});for(const key of [' ','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','m'])this.scope.register([],key,e=>{if(this.playbackKey(e))return false;});}
+ constructor(app:App,private kind:MediaKind,private file:TFile,private closed:()=>void,private autoPlay=false,private insert?:()=>void){super(app);this.scope.register(['Ctrl'],'Enter',e=>{if(e.isComposing)return;e.preventDefault();e.stopPropagation();if(!e.repeat)this.close();return false;});for(const key of [' ','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','m'])this.scope.register([],key,e=>{if(this.playbackKey(e))return false;});}
  onOpen(){
   this.setTitle(this.file.name);this.modalEl.addEventListener('keydown',this.playbackListener,true);this.modalEl.addClass('cm-media-preview');const host=this.contentEl.createDiv({cls:'cm-media-preview-body'}),src=this.app.vault.getResourcePath(this.file);
   if(this.kind==='image'){const img=host.createEl('img',{attr:{src,alt:this.file.name}});img.onerror=()=>{host.setText('이미지를 불러올 수 없습니다.');};}
   else if(this.kind==='pdf'){this.pdf=new PdfPreviews(this.app);this.pdf.render(this.file,host,1000);this.contentEl.createDiv({cls:'cm-media-help',text:'첫 페이지 미리보기'});}
   else{this.player=host.createEl(this.kind==='video'?'video':'audio',{attr:{src,controls:'',preload:'metadata'}});if(this.autoPlay)void this.player.play().catch(()=>{});this.player.onerror=()=>{if(!host.querySelector('.cm-media-error'))host.createDiv({cls:'cm-media-error',text:'이 파일은 미리 재생할 수 없습니다. 파일 형식이나 코덱을 확인해 주세요.'});};this.contentEl.createDiv({cls:'cm-media-help',text:'Space 재생/일시정지 · ←/→ 5초 이동 · ↑/↓ 음량 5% · M 음소거'});}
   this.contentEl.createDiv({cls:'cm-media-help',text:'Ctrl+Enter 또는 Esc로 미리보기 닫기'});
+  if(this.insert)new Setting(this.contentEl).addButton(b=>b.setButtonText('카드에 넣기').setCta().onClick(()=>this.insert?.()));
   this.modalEl.tabIndex=-1;this.modalEl.focus({preventScroll:true});
   this.focusFrame=requestAnimationFrame(()=>{this.focusFrame=null;if(this.modalEl.isConnected)this.modalEl.focus({preventScroll:true});});
  }

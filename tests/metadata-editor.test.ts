@@ -31,6 +31,7 @@ class Element extends Target {
  empty(){for(const child of [...this.children])child.remove();}
  focus(){if(this.isConnected)this.ownerDocument.activeElement=this;}
  select(){}
+ click(){emit(this,'click');}
  matches(selector:string){const attr=/\[([^=\]]+)(?:=["']?([^\]"']+)["']?)?\]/.exec(selector);if(attr&&(this.getAttribute(attr[1])===null||attr[2]!==undefined&&this.getAttribute(attr[1])!==attr[2]))return false;for(const cls of selector.matchAll(/\.([\w-]+)/g))if(!this.className.split(/\s+/).includes(cls[1]))return false;const tag=/^[a-z]+/i.exec(selector);return !tag||this.tagName.toLowerCase()===tag[0].toLowerCase();}
  closest(selector:string):Element|null{for(let element:Element|null=this;element;element=element.parentElement)if(selector.split(',').some(part=>element!.matches(part.trim())))return element;return null;}
  querySelector(selector:string):Element|null{for(const child of this.children){if(child.matches(selector))return child;const nested=child.querySelector(selector);if(nested)return nested;}return null;}
@@ -43,12 +44,12 @@ function emit(target:Target,type:string,extra:any={}){
  for(const current of path){invoke(current,false);if(event.stopped)break;}
  return event;
 }
-async function fixture(showColors=false){
+async function fixture(showColors=false,label='기존 라벨'){
  const document=new Document(),window=new Target(),module={exports:{} as any};document.parentNode=window;
  const built=await build({entryPoints:['src/metadata-editor.ts'],bundle:true,platform:'node',format:'cjs',write:false});
  vm.runInNewContext(built.outputFiles[0].text,{module,exports:module.exports,document,HTMLElement:Element,Node:Element,console,Date});
  const wrapper=document.body.createDiv(),nodeEl=wrapper.createDiv(),view={file:{path:'background.canvas'},canvas:{readonly:false,wrapperEl:wrapper,selection:new Set<any>()}},node={id:'node',nodeEl,getData:()=>({type:'text'})};view.canvas.selection.add(node);
- const original={label:'기존 라벨',labelColor:'#7c3aed',caption:'배경 포탈 캡션',modifiedAt:1},writes:any[]=[],metadataArgs:any[][]=[];
+ const original={label,labelColor:'#7c3aed',caption:'배경 포탈 캡션',modifiedAt:1},writes:any[]=[],metadataArgs:any[][]=[];
  let refreshes=0,canvasKeys=0,canvasEditors=0,canvasLookups=0,compositionToggles=0;
  const root={register(){},spaceKey:(path:string,target:any)=>{assert.equal(target,view);return path+'#uct-portal:background';},metadata:(...args:any[])=>{metadataArgs.push(args);assert.equal(args[2],view);return original;},
   palette:{store:{data:{canvasNodeMetadata:{},settings:{labelColorPresets:[]}},setMetadataRecord:(...args:any[])=>writes.push(args),changed(){},addLabelColorPreset(){}}},modules:{outliner:{refresh(){refreshes++;}},mindmap:{panels:{key(){canvasKeys++;return false;}}},editor:{editorManager:{openNode(){canvasEditors++;}}}},
@@ -79,11 +80,17 @@ test('label controls keep pointer and click events inside the editor instead of 
 test('choosing a label swatch restores focus to its replacement so Enter commits instead of opening a Canvas editor',async()=>{
  const f=await fixture(true);let canvasEnters=0;
  f.document.body.addEventListener('keydown',event=>{if(event.key==='Enter')canvasEnters++;});
- const orange=f.host.querySelector('[aria-label="Label color #f97300"]')!;assert.ok(orange);orange.focus();emit(orange,'click');
- const focused=f.document.activeElement;assert.notEqual(focused,orange);assert.equal(focused.getAttribute('aria-label'),'Label color #f97300');assert.equal(f.host.contains(focused),true);
+ const orange=f.host.querySelector('[aria-label="라벨 색 #f97300"]')!;assert.ok(orange);orange.focus();emit(orange,'click');
+ const focused=f.document.activeElement;assert.notEqual(focused,orange);assert.equal(focused.getAttribute('aria-label'),'라벨 색 #f97300');assert.equal(f.host.contains(focused),true);
  emit(focused,'keydown',{key:'Enter'});
  assert.equal(canvasEnters,0);assert.equal(f.writes.length,1);assert.equal(f.writes[0][2].labelColor,'#f97300');assert.equal(f.writes[0][2].caption,f.original.caption);assert.equal(f.host.isConnected,false);
  assert.deepEqual(f.canvasCalls(),{canvasKeys:0,canvasEditors:0,canvasLookups:0,compositionToggles:0});
+});
+
+test('Enter on a color swatch chooses that color first, and the next Enter saves it',async()=>{
+ const f=await fixture(true),orange=f.host.querySelector('[aria-label="라벨 색 #f97300"]')!;orange.focus();
+ emit(orange,'keydown',{key:'Enter'});assert.equal(f.host.isConnected,true);assert.equal(f.writes.length,0);
+ emit(f.document.activeElement,'keydown',{key:'Enter'});assert.equal(f.writes[0][2].labelColor,'#f97300');assert.equal(f.host.isConnected,false);
 });
 
 test('window capture delegates label typing and IME to the label editor before any Canvas shortcut handler',async()=>{
@@ -111,4 +118,9 @@ test('the root capture handler and label fallback cannot commit the same Enter e
  for(const listener of fallback)listener.fn(enter);
  assert.equal(f.writes.length,1);assert.equal(f.refreshes(),1);assert.equal(f.editor.handleKey(enter),false);
  assert.deepEqual(f.canvasCalls(),{canvasKeys:0,canvasEditors:0,canvasLookups:0,compositionToggles:0});
+});
+
+test('leaving an untouched new label creates no label, while clearing an old one still removes it',async()=>{
+ const fresh=await fixture(false,'');assert.equal(fresh.input.value,'');emit(fresh.document.body,'pointerdown');assert.equal(fresh.host.isConnected,false);assert.equal(fresh.writes.length,0);
+ const cleared=await fixture();cleared.input.value='';emit(cleared.document.body,'pointerdown');assert.equal(cleared.writes.length,1);assert.equal(cleared.writes[0][2].label,'');
 });

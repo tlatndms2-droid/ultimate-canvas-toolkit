@@ -1,5 +1,5 @@
 import {Modal,Notice,SuggestModal,editorInfoField,setIcon,setTooltip,type App,type Menu,type Plugin} from 'obsidian';
-import {autoResizeHeight,groupBox,mergeCards,splitParts,splitPosition,type SplitMode} from './canvas-tools';
+import {autoResizeHeight,groupBox,mergeCards,mergeMetadata,rewireEdges,splitParts,splitPosition,type SplitMode} from './canvas-tools';
 
 // Names, menus, buttons and messages follow the original plugins (Canvas Loom 1.9.0, Advanced Canvas 7.1.3)
 // so the tools are used exactly as before. The only change the user asked for: Quick merge deletes the merged cards.
@@ -11,13 +11,17 @@ const AUTO_HEIGHT_BUTTON_CLASS='canvas-loom-auto-height-toolbar-button';
 const AUTO_RESIZE_BUTTON_ID='auto-resize-height';
 const CARD_TOOLS_SECTION='uct-card-tools'; // groups these items in the right-click menu, with separators around them
 // Same order as vendor/outliner/src/main.ts uctSections: before Obsidian's default and "delete" groups.
-const placeUctSections=(menu:Menu)=>(menu as any).addSections?.(['uct-outliner','uct-presentation',CARD_TOOLS_SECTION]);
+const placeUctSections=(menu:Menu)=>(menu as any).addSections?.(['uct-outliner',CARD_TOOLS_SECTION]);
 const EDITING_CONFLICT='Exit card editing before modifying the Canvas';
 
-interface Host extends Plugin {canvasView():any}
+interface Host extends Plugin {canvasView():any;metadata(path:string,id:string,view:any):any;spaceKey(path:string,view:any):string;palette:any;canvasRuntime:{changed(view:any,kind:'metadata',ids:string[]):void}}
 
 const isEditing=(node:any)=>Boolean(node?.isEditing);
 const selectionOf=(canvas:any):any[]=>canvas?.selection?[...canvas.selection].filter((n:any)=>canvas.nodes?.has(n.id)):[];
+
+/** A portal looks like a text card, but its contents live elsewhere, so merging, moving or cutting its text would leave them behind. */
+const isPortalCard=(node:any)=>Boolean(node?.getData?.()?.canvasPortalRef);
+const hasPortalCard=(canvas:any)=>selectionOf(canvas).some(isPortalCard);
 
 function activeCanvas(host:Host){const c=host.canvasView()?.canvas;return c&&!c.readonly?c:null;}
 
@@ -82,14 +86,18 @@ function applyAutoHeight(canvas:any,button:HTMLButtonElement){
 }
 
 // ---- Canvas Loom: Quick merge (deletes the merged cards, as the user asked) ----
-function quickMerge(canvas:any){
+function quickMerge(host:Host,canvas:any){
   const nodes=selectionOf(canvas);
   if(nodes.some(isEditing)){new Notice(EDITING_CONFLICT);return;}
   const plan=mergeCards(nodes.map((n:any)=>n.getData()));
   if(!plan){new Notice('No mergeable text cards');return;}
+  const view=canvas.view,path=view.file.path,merging=new Set(plan.sources.map(s=>s.id));
+  const edges=(canvas.getData().edges??[]).map((e:any)=>({...e})),metadata=mergeMetadata(plan.sources.map(s=>host.metadata(path,s.id,view)));
   const card=plan.card,merged=canvas.createTextNode({pos:{x:card.x,y:card.y},size:{width:card.width,height:card.height},text:card.text,focus:false});
   // Only cards whose text went into the merge are removed; selected images, notes and groups stay.
   for(const src of plan.sources){const node=canvas.nodes.get(src.id);if(node)canvas.removeNode(node);}
+  canvas.importData({nodes:[],edges:rewireEdges(edges,merging,merged.id)},false);
+  if(metadata){host.palette.store.setMetadataRecord(host.spaceKey(path,view),merged.id,{tags:[],...metadata},Date.now());host.palette.store.changed();host.canvasRuntime.changed(view,'metadata',[merged.id]);}
   canvas.selectOnly(merged);canvas.requestSave();
   window.setTimeout(()=>{fitTextCardsToHeight([merged]);canvas.requestSave();},50);
   new Notice(`Merged ${plan.sources.length} cards and created a new card`);
@@ -246,18 +254,18 @@ export function registerCardTools(host:Host){
   workspace.onLayoutReady(()=>onCanvasOpened(host));
   host.registerEvent(workspace.on('active-leaf-change',()=>onCanvasOpened(host)));
 
-  host.addCommand({id:'quick-merge-selected-cards',name:'Quick merge current selection',checkCallback:checking=>{const c=activeCanvas(host);if(!c||!selectionOf(c).length)return false;if(!checking)quickMerge(c);return true;}});
+  host.addCommand({id:'quick-merge-selected-cards',name:'Quick merge current selection',checkCallback:checking=>{const c=activeCanvas(host);if(!c||!selectionOf(c).length||hasPortalCard(c))return false;if(!checking)quickMerge(host,c);return true;}});
   host.addCommand({id:'create-group-around-selection',name:'Group selected nodes',checkCallback:checking=>{const c=host.canvasView()?.canvas;if(!c||!c.selection?.size)return false;if(!checking)createGroupAroundSelection(c);return true;}});
-  host.addCommand({id:'encapsulate-selection',name:'Encapsulate selection',checkCallback:checking=>{const c=activeCanvas(host);if(!c||!c.selection?.size)return false;if(!checking)runEncapsulate(host,c);return true;}});
+  host.addCommand({id:'encapsulate-selection',name:'Encapsulate selection',checkCallback:checking=>{const c=activeCanvas(host);if(!c||!c.selection?.size||hasPortalCard(c))return false;if(!checking)runEncapsulate(host,c);return true;}});
 
   host.registerEvent(workspace.on('canvas:selection-menu' as any,(menu:Menu,canvas:any)=>{
-    if(!canvas?.selection?.size)return;
+    if(!canvas?.selection?.size||hasPortalCard(canvas))return;
     placeUctSections(menu);
-    menu.addItem(item=>item.setTitle('Quick merge').setIcon('file-plus').setSection(CARD_TOOLS_SECTION).onClick(()=>quickMerge(canvas)));
+    menu.addItem(item=>item.setTitle('Quick merge').setIcon('file-plus').setSection(CARD_TOOLS_SECTION).onClick(()=>quickMerge(host,canvas)));
     menu.addItem(item=>item.setTitle('Encapsulate').setIcon('file-plus').setSection(CARD_TOOLS_SECTION).onClick(()=>runEncapsulate(host,canvas)));
   }));
   host.registerEvent(workspace.on('canvas:node-menu' as any,(menu:Menu,node:any)=>{
-    const text=node?.getData?.()?.text;if(typeof text!=='string'||!text.trim())return;
+    const text=node?.getData?.()?.text;if(typeof text!=='string'||!text.trim()||isPortalCard(node))return;
     placeUctSections(menu);
     menu.addItem(item=>item.setTitle('Split card...').setIcon('split').setSection(CARD_TOOLS_SECTION).onClick(()=>new SplitCardModal(host.app,node).open()));
   }));

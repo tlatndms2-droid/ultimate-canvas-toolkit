@@ -61,9 +61,11 @@ export class NativeMarkdownEditor {
     }
     if (activateLeaf) this.app.workspace.setActiveLeaf(leaf, { focus: true });
     this.remeasure();
-    if (!activateLeaf) window.requestAnimationFrame(() => containerEl.querySelector<HTMLElement>(".cm-content")?.focus());
+    // Activating the leaf does not move the focus while the Mini window holds it.
+    window.requestAnimationFrame(() => containerEl.querySelector<HTMLElement>(".cm-content")?.focus());
   }
 
+  getView(): MarkdownView | null { return this.view; }
   getText(): string { return this.view?.getViewData() ?? this.target.initialText; }
   async saveFile(): Promise<void> { if (this.target.kind === "file") await this.view?.save(); }
   remeasure(): void { (this.view as MeasurableMarkdownView | null)?.editMode?.reinit?.(); }

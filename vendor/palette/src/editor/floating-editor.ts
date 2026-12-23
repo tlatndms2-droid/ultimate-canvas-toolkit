@@ -9,7 +9,11 @@ export class FloatingEditor {
   private resizeObserver: ResizeObserver | null = null;
   private geometryTimer: number | null = null;
   private geometryReady = false;
-  private saving = false;
+  private queue: Promise<void> = Promise.resolve();
+  private saveTimer = 0;
+  private lastText = "";
+  private composing = false;
+  private readonly abort = new AbortController();
   private closed = false;
   private statusEl: HTMLElement | null = null;
 
@@ -34,13 +38,13 @@ export class FloatingEditor {
     const header = panel.createDiv({ cls: "cp-quick-editor-header" });
     header.createDiv({ cls: "cp-quick-editor-title", text: this.target.title });
     const actions = header.createDiv({ cls: "cp-quick-editor-actions" });
-    this.createIconButton(actions, "save", "Save (Ctrl+S)", () => void this.save());
-    this.createIconButton(actions, "x", "Save and close (Esc)", () => void this.close(true));
+    this.createIconButton(actions, "save", "저장 (Ctrl+S)", () => void this.save().catch(() => {}));
+    this.createIconButton(actions, "x", "저장하고 닫기 (Esc)", () => void this.close(true));
     this.registerDragging(header, panel, win);
 
     const body = panel.createDiv({ cls: "cp-quick-editor-body" });
     const editorHost = body.createDiv({ cls: "cp-native-editor-host" });
-    this.statusEl = panel.createDiv({ cls: "cp-quick-editor-status", text: this.target.kind === "file" ? this.target.file!.path : "Canvas Palette card" });
+    this.statusEl = panel.createDiv({ cls: "cp-quick-editor-status", text: this.target.kind === "file" ? this.target.file!.path : "Mini 카드 · 자동 저장" });
     this.editor = new NativeMarkdownEditor(this.app, this.target);
     try {
       await this.editor.mount(editorHost);
@@ -52,11 +56,15 @@ export class FloatingEditor {
       throw error;
     }
 
+    this.lastText = this.editor.getText();
+    this.watchChanges(editorHost, win);
+
     panel.addEventListener("keydown", (event) => {
+      if (event.isComposing) return;
       if (event.key === "Escape") {
         event.preventDefault(); event.stopPropagation(); void this.close(true);
       } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
-        event.preventDefault(); event.stopPropagation(); void this.save();
+        event.preventDefault(); event.stopPropagation(); void this.save().catch(() => {});
       }
     }, true);
 
@@ -75,6 +83,7 @@ export class FloatingEditor {
       try { await this.save(); }
       catch { this.closed = false; return; }
     }
+    this.abort.abort();
     this.saveGeometryNow();
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
@@ -86,21 +95,41 @@ export class FloatingEditor {
     this.onClosed();
   }
 
-  private async save(): Promise<void> {
-    if (this.saving) return;
-    this.saving = true;
-    this.updateStatus("Saving…");
+  /** Same rule as the Canvas card editor: a short pause in typing saves, but never in the middle of composing Hangul. */
+  private watchChanges(host: HTMLElement, win: Window): void {
+    const signal = this.abort.signal;
+    const schedule = (): void => {
+      if (this.closed || this.composing) return;
+      win.clearTimeout(this.saveTimer);
+      this.saveTimer = win.setTimeout(() => void this.save().catch(() => {}), 350);
+    };
+    host.addEventListener("compositionstart", () => { this.composing = true; win.clearTimeout(this.saveTimer); }, { signal });
+    host.addEventListener("compositionend", () => { this.composing = false; schedule(); }, { signal });
+    host.addEventListener("input", schedule, { signal });
+    const ref = this.app.workspace.on("editor-change", (_editor, info) => { if (info === this.editor?.getView()) schedule(); });
+    signal.addEventListener("abort", () => { win.clearTimeout(this.saveTimer); this.app.workspace.offref(ref); });
+  }
+
+  /** Saves run one after another, so closing during an automatic save still writes what was typed since. */
+  private save(): Promise<void> {
+    this.queue = this.queue.catch(() => {}).then(() => this.writeText());
+    return this.queue;
+  }
+
+  private async writeText(): Promise<void> {
+    const text = this.editor?.getText() ?? this.lastText;
+    if (text === this.lastText) return;
     try {
-      const text = this.editor?.getText() ?? this.target.initialText;
       await this.editor?.saveFile();
       await this.onSave(text);
-      this.updateStatus("Saved");
+      this.lastText = text;
+      this.updateStatus("자동 저장됨");
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      new Notice(`Canvas Palette could not save: ${message}`);
-      this.updateStatus("Save failed");
+      new Notice(`UCT: 내용을 저장하지 못했습니다. 편집기를 유지합니다. ${message}`);
+      this.updateStatus("저장 실패 · 내용을 유지합니다");
       throw error;
-    } finally { this.saving = false; }
+    }
   }
 
   private applyInitialGeometry(panel: HTMLElement, win: Window): void {

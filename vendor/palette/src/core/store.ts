@@ -455,7 +455,10 @@ export class PaletteStore {
     const previous = this.data.canvasNodeMetadata[canvasPath]?.[nodeId];
     const record: PaletteMetadata = { tags: metadata.tags, label: metadata.label, labelColor: metadata.labelColor, caption: metadata.caption, captionFontSize: this.captionFontSize(metadata.captionFontSize ?? previous?.captionFontSize), backContent: metadata.backContent ?? previous?.backContent ?? "", currentFace: metadata.currentFace ?? previous?.currentFace ?? "front", facesEnabled: metadata.facesEnabled ?? previous?.facesEnabled ?? false, modifiedAt };
     const isEmpty = record.tags.length === 0 && !record.label && !record.caption && !record.backContent && record.currentFace === "front" && !record.facesEnabled;
-    if (isEmpty) {
+    // The Canvas card keeps its own copy of the metadata. Deleting the record let that copy bring a removed label
+    // back, so a card that had metadata keeps an empty, newer record instead.
+    const hadMetadata = Boolean(previous) || (metadata as Partial<PaletteMetadata>).modifiedAt !== undefined;
+    if (isEmpty && !hadMetadata) {
       const canvas = this.data.canvasNodeMetadata[canvasPath];
       if (!canvas) return;
       delete canvas[nodeId];

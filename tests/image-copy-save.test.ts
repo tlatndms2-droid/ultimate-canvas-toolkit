@@ -19,6 +19,7 @@ test('image export snapshots the selected folder before asynchronous copies outl
   require:(id:string)=>{
    if(id==='obsidian')return {Plugin:class{},TFile:File,FileSystemAdapter:Adapter,Notice:class{constructor(text:string){notices.push(text);}}};
    if(id==='node:path')return path;
+   if(id==='node:os')return {};
    if(id==='node:fs/promises')return {access:async()=>{}};
    if(id==='node:child_process')return {};
    if(id==='@electron/remote')return {dialog:{showSaveDialog:async()=>result}};

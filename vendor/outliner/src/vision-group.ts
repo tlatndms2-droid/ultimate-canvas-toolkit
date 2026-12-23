@@ -1,4 +1,4 @@
-import {addIcon,Menu,setIcon} from 'obsidian';
+import {addIcon,Menu,Notice,setIcon} from 'obsidian';
 import type CanvasOutliner from './main';
 import {Area,uid,matchesSearch} from './model';
 
@@ -30,27 +30,32 @@ export class VisionGroups {
  private restore:(()=>void)|null=null;
  private nativeRestore:(()=>void)|null=null;
  nativeActionPath='';
+ /** The Canvas history entry that the last Vision Group action made. */
+ private nativeEntry:unknown=null;
  private resize:ResizeObserver|null=null;
  private frame=0;
  private path='';
  constructor(private p:CanvasOutliner){
   addIcon(VISION_ICON,'<g transform="scale(4.1666667)" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+VISION_ICON_SVG+'</g>');
   p.addCommand({id:'vision-group-create',name:'Vision Group 만들기',checkCallback:checking=>{if(!this.available())return false;if(!checking)this.createFromSelection();return true;}});
-  p.addCommand({id:'vg-vision-toggle',name:'VG Vision ON/OFF',checkCallback:checking=>{if(!this.p.adapter.canvas)return false;if(!checking)this.toggle();return true;}});
+  p.addCommand({id:'vg-vision-toggle',name:'VG Vision 켜기/끄기',checkCallback:checking=>{if(!this.p.adapter.canvas)return false;if(!checking)this.toggle();return true;}});
   p.register(()=>this.detach());
  }
- private available(){return !!this.p.adapter.canvas&&!!this.p.state()&&!this.p.state()?.presentation;}
+ private available(){return !!this.p.adapter.canvas&&!!this.p.state();}
  get visible(){return this.p.store.settings.vgVision!==false;}
  toggle(){this.p.store.settings.vgVision=!this.visible;this.p.adapter.canvas?.updateSelection(()=>{});void this.p.save();this.p.renderAll();}
- undoNative(redo=false){const c=this.p.adapter.canvas;if(this.nativeActionPath!==this.p.adapter.file?.path||!c)return false;c[redo?'redo':'undo']();void this.p.refresh();this.p.renderAll();return true;}
+ /** Record a Vision Group action as its own Canvas history entry, so Outliner Undo can tell it from later Canvas edits. */
+ private act(run:(canvas:any)=>void){const c=this.p.adapter.canvas;const latest=()=>{c.requestPushHistory?.run?.();return c.history?.data[c.history.current]??null;},before=latest();run(c);const after=latest();this.nativeEntry=after===before?null:after;this.nativeActionPath=this.p.adapter.file!.path;}
+ undoNative(redo=false){const c=this.p.adapter.canvas;if(this.nativeActionPath!==this.p.adapter.file?.path||!c)return false;
+  c.requestPushHistory?.run?.();const h=c.history;if(!this.nativeEntry||h?.data[h.current+(redo?1:0)]!==this.nativeEntry)return false;
+  c[redo?'redo':'undo']();new Notice(`Vision Group 작업 ${redo?'다시 실행':'실행 취소'}`);void this.p.refresh();this.p.renderAll();return true;}
  createFromSelection(){const doc=this.p.document(),ids=new Set(this.p.adapter.selection());if(!doc)return;const rect=creationBounds(doc.nodes.filter(n=>ids.has(n.id)),this.p.adapter.bounds());if(rect)this.create(rect);}
  create(rect:Omit<Area,'id'|'name'>){
   if(!this.available()||![rect.x,rect.y,rect.width,rect.height].every(Number.isFinite)||rect.width<=0||rect.height<=0)return;
   const state=this.p.state()!,names=new Set((state.visionGroups??[]).map(a=>a.name));
   let n=1;while(names.has('Vision Group'+n))n++;
   const a={...rect,id:uid(),name:'Vision Group'+n,native:true};
-  (state.visionGroups??=[]).push(a);this.insertNative(a);
-  this.nativeActionPath=this.p.adapter.file!.path;
+  (state.visionGroups??=[]).push(a);this.act(()=>this.insertNative(a));
   this.p.adapter.canvas.selectOnly(this.p.adapter.node(a.id));
   void this.p.save();this.p.renderAll();
  }
@@ -82,8 +87,8 @@ export class VisionGroups {
    row.onclick=()=>this.p.adapter.select(a.id,this.p.store.settings.fitPadding);
    row.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();row.click();}};
    row.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();const path=this.p.adapter.file?.path,m=new Menu();
-    m.addItem(i=>i.setTitle('Vision Group 이름 변경').setIcon('pencil').onClick(()=>this.p.prompt('Vision Group 이름',a.name,name=>{if(this.p.adapter.file?.path===path){const node=this.p.adapter.node(a.id);if(node){node.setLabel(name);this.p.adapter.canvas.requestSave();this.nativeActionPath=path!;void this.p.refresh();this.p.renderAll();}}})));
-    m.addItem(i=>i.setTitle('Vision Group 삭제').setIcon('trash').onClick(()=>{if(this.p.adapter.file?.path===path){const c=this.p.adapter.canvas,node=this.p.adapter.node(a.id);if(node){c.removeNode(node);c.requestSave();this.nativeActionPath=path!;void this.p.refresh();this.p.renderAll();}}}));m.showAtMouseEvent(e);
+    m.addItem(i=>i.setTitle('Vision Group 이름 변경').setIcon('pencil').onClick(()=>this.p.prompt('Vision Group 이름',a.name,name=>{if(this.p.adapter.file?.path===path){const node=this.p.adapter.node(a.id);if(node){this.act(c=>{node.setLabel(name);c.requestSave();});void this.p.refresh();this.p.renderAll();}}})));
+    m.addItem(i=>i.setTitle('Vision Group 삭제').setIcon('trash').onClick(()=>{if(this.p.adapter.file?.path===path){const node=this.p.adapter.node(a.id);if(node){this.act(c=>{c.removeNode(node);c.requestSave();});void this.p.refresh();this.p.renderAll();}}}));m.showAtMouseEvent(e);
    };
   }return count;
  }
@@ -106,7 +111,10 @@ export class VisionGroups {
   c.updateSelection=selection;c.getIntersectingNodes=intersections;c.hitTestNode=hitTest;
   const independentDrag=function(this:any,...args:any[]){return independentVisionDrag(this,new Set((owner.p.state()?.visionGroups??[]).map(a=>a.id)),()=>drag.apply(this,args),args[2]);};
   c.handleSelectionDrag=independentDrag;
-  this.nativeRestore=()=>{if(c.updateSelection===selection)c.updateSelection=update;if(c.getIntersectingNodes===intersections)c.getIntersectingNodes=intersect;if(c.hitTestNode===hitTest)c.hitTestNode=hit;if(c.handleSelectionDrag===independentDrag)c.handleSelectionDrag=drag;};
+  const creation=c.showCreationMenu;
+  const creationMenu=function(this:any,menu:Menu,pos:any,size:any){creation.call(this,menu,pos,size);if(size?.width>0&&size?.height>0)menu.addItem(i=>i.setTitle('Vision Group 추가').setIcon(VISION_ICON).onClick(()=>owner.create({x:pos.x,y:pos.y,width:size.width,height:size.height})));};
+  if(creation)c.showCreationMenu=creationMenu;
+  this.nativeRestore=()=>{if(c.showCreationMenu===creationMenu)c.showCreationMenu=creation;if(c.updateSelection===selection)c.updateSelection=update;if(c.getIntersectingNodes===intersections)c.getIntersectingNodes=intersect;if(c.hitTestNode===hitTest)c.hitTestNode=hit;if(c.handleSelectionDrag===independentDrag)c.handleSelectionDrag=drag;};
   const group=wrapper.querySelector('.canvas-controls');if(group){this.toolbar=group.createEl('button',{cls:'canvas-control-item co-vg-toggle',attr:{'aria-label':'Vision Group 표시 전환','data-tooltip-position':'left'}});this.toolbar.onclick=()=>this.toggle();}
   const canvas=wrapper.querySelector('.canvas');
   if(canvas){const observer=new MutationObserver(()=>this.project());observer.observe(canvas,{childList:true});this.restore=()=>observer.disconnect();}

@@ -1,3 +1,4 @@
+import {mediaKind} from '../../../src/media-format.ts';
 export const nodeFormats = [
  ['card','카드','sticky-note'],['markdown','Markdown','file-code'],['image','이미지','image'],
  ['pdf','PDF','file-text'],['group','묶음','group'],['vision','Vision Group','scan-eye'],
@@ -13,10 +14,7 @@ export function nodeFormat(node:{type:string;file?:string;canvasPortalRef?:unkno
  if(node.type==='link')return 'web';
  const ext=node.file?.split('.').pop()?.toLowerCase();
  if(ext==='md')return 'markdown';if(ext==='pdf')return 'pdf';
- if(ext&&['png','jpg','jpeg','gif','webp','svg','bmp','avif'].includes(ext))return 'image';
- if(ext&&['mp4','webm','mov','mkv','ogv','m4v'].includes(ext))return 'video';
- if(ext&&['mp3','wav','ogg','m4a','flac','aac','opus'].includes(ext))return 'audio';
- return 'file';
+ return mediaKind(node.file??'')??'file';
 }
 export function matchesFilter(format:string,label:string,filter:OutlinerFilter){
  return filter.types.has(format)&&(!filter.labels.size||filter.labels.has(label.trim()));

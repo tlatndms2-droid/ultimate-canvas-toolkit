@@ -75,6 +75,8 @@ export interface PaletteItem {
   createdAt: number;
   modifiedAt: number;
   origin: ItemOrigin;
+  /** Size of the card this was collected from, so placing it again looks the same. */
+  cardSize?: { width: number; height: number };
   sourceDeletedAt?: number;
   canvasPlacements: CanvasPlacement[];
   content?: string;

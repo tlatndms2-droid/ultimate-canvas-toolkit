@@ -11,3 +11,7 @@ export function creationGroup(timestamp:number,now=new Date()):number{
  if(timestamp>=month.getTime())return 3;
  return 4;
 }
+/** Date headings follow the chosen direction, so "oldest first" really starts with the oldest files. */
+export function compareByDate(a:{stat:any;path:string},b:{stat:any;path:string},field:'ctime'|'mtime',sign:1|-1,now=new Date()):number{
+ return -sign*(creationGroup(a.stat.ctime,now)-creationGroup(b.stat.ctime,now))||sign*(a.stat[field]-b.stat[field])||a.path.localeCompare(b.path);
+}

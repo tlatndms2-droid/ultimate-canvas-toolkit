@@ -64,6 +64,22 @@ function bounds(nodes) {
   return {x,y,width:Math.max(...nodes.map(n=>n.x+n.width))-x,height:Math.max(...nodes.map(n=>n.y+n.height))-y};
 }
 const overlaps = (a,b) => a.x < b.x+b.width && a.x+a.width > b.x && a.y < b.y+b.height && a.y+a.height > b.y;
+// Room for the portal number drawn above the card.
+const MARKER_HEIGHT = 27, SEARCH_STEP = 40, SEARCH_RINGS = 60;
+// The free spot closest to where the card would go. Groups do not count: cards belong on top of them.
+function freeSpot(rect, nodes) {
+  const cards=nodes.filter(n=>n.type!=='group'),free=(x,y)=>!cards.some(n=>overlaps({x,y:y-MARKER_HEIGHT,width:rect.width,height:rect.height+MARKER_HEIGHT},n));
+  for (let ring=0;ring<=SEARCH_RINGS;ring++) {
+    let best=null;
+    for (let i=-ring;i<=ring;i++) for (let j=-ring;j<=ring;j++) {
+      if (Math.max(Math.abs(i),Math.abs(j))!==ring) continue;
+      const x=rect.x+i*SEARCH_STEP,y=rect.y+j*SEARCH_STEP,distance=Math.hypot(i,j);
+      if ((!best||distance<best.distance)&&free(x,y)) best={x,y,distance};
+    }
+    if (best) return {x:best.x,y:best.y};
+  }
+  return {x:rect.x,y:rect.y};
+}
 function nextId(root) {
   const number=1+Math.max(0,...Object.values(root.canvasPortal.portals).map(p=>Number(p.displayId.slice(2))||0));
   return `P-${String(number).padStart(2,'0')}`;
@@ -92,6 +108,7 @@ function createPortal(data, selectedIds, name, parentId=null, requestedType=null
   const exit = { id: exitId, type: 'text', x: minX - 320, y: minY - 190, width: 280, height: 160, text: cardText(portalName, displayId), canvasPortalRef: { id: portalId, role: 'exit' } };
   const originalEntry=type==='select'?null:clone(direct[0]);
   if(originalEntry)Object.assign(entry,{x:originalEntry.x,y:originalEntry.y});
+  else Object.assign(entry,freeSpot(entry,parent.nodes.filter(n=>!ids.has(n.id))));
   if(type==='link')Object.assign(entry,{width:originalEntry.width,height:originalEntry.height});
   const internalEdges = parent.edges.filter(e => ids.has(e.fromNode) && ids.has(e.toNode));
   parent.edges = parent.edges.filter(e => !internalEdges.includes(e)).map(e => ({ ...e, fromNode: ids.has(e.fromNode) ? entryId : e.fromNode, toNode: ids.has(e.toNode) ? entryId : e.toNode }));

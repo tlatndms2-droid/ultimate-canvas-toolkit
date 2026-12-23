@@ -3,6 +3,7 @@ const M = require("./model.cjs");
 const B = require("./backup.cjs");
 const S = require("./safety.cjs");
 const Z = require("./serialize.cjs");
+const {onEveryWindow}=require('../../../src/every-window.ts');
 const {writeAddition}=require('./addition-save.cjs');
 const historyGraph = data => ({...M.graph(data), ...(data.cpLifecycle?{cpLifecycle:data.cpLifecycle}:{})});
 const canonical = value => JSON.stringify(value,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
@@ -12,7 +13,7 @@ class PortalDeleteModal extends Modal {
   onOpen(){
     this.titleEl.setText('포탈 삭제');
     this.contentEl.createEl('p',{text:`선택한 포탈 ${this.ids.length}개를 어떻게 삭제할까요?`});
-    new Setting(this.contentEl).setName('내용을 꺼내고 포탈만 삭제').setDesc('내부 카드를 현재 화면의 빈 곳에 배치합니다. Link 포탈은 연결된 Canvas 파일 카드로 돌아갑니다.').addButton(b=>b.setButtonText('내용 꺼내기').onClick(()=>{this.close();this.plugin.beginUnportal(this.s,this.ids,this.ordinary);}));
+    new Setting(this.contentEl).setName('내용을 꺼내고 포탈만 삭제').setDesc('내부 카드를 현재 화면의 빈 곳에 배치합니다. 링크 포탈은 연결된 Canvas 파일 카드로 돌아갑니다.').addButton(b=>b.setButtonText('내용 꺼내기').onClick(()=>{this.close();this.plugin.beginUnportal(this.s,this.ids,this.ordinary);}));
     new Setting(this.contentEl).setName('포탈과 내부까지 삭제').setDesc('내부 카드와 하위 포탈을 함께 삭제합니다. 원본 노트·이미지·연결된 Canvas 파일은 유지합니다.').addButton(b=>b.setButtonText('내부까지 삭제').setWarning().onClick(()=>{this.close();this.plugin.deleteContents(this.s,this.ids,this.ordinary);}));
     if(this.ordinary.length)this.contentEl.createEl('p',{text:`함께 선택한 일반 카드 ${this.ordinary.length}개도 삭제됩니다.`});
     new Setting(this.contentEl).addButton(b=>b.setButtonText('취소').onClick(()=>this.close()));
@@ -35,6 +36,17 @@ class PortalNameModal extends Modal {
   onClose() { this.contentEl.empty(); }
 }
 
+class RecoveryConfirmModal extends Modal {
+  constructor(app,target,createdAt,done){super(app);Object.assign(this,{target,createdAt,done});}
+  onOpen(){
+    this.titleEl.setText('이 Canvas를 복원할까요?');
+    this.contentEl.createEl('p',{text:`「${this.target}」의 포탈 내용을 ${new Date(this.createdAt).toLocaleString()} 백업으로 바꿉니다. 그 뒤에 포탈 안에서 고친 내용은 Canvas에서 사라집니다.`});
+    this.contentEl.createEl('p',{text:'지금 상태는 복원 직전에 안전 사본으로 남깁니다. 위치는 포탈 설정의 안전 사본에서 열 수 있습니다.'});
+    new Setting(this.contentEl).addButton(b=>b.setButtonText('취소').onClick(()=>this.close())).addButton(b=>b.setButtonText('복원').setWarning().onClick(()=>{this.close();this.done();}));
+  }
+  onClose(){this.contentEl.empty();}
+}
+
 class RecoveryModal extends Modal {
   constructor(plugin,payload){super(plugin.app);this.plugin=plugin;this.payload=payload;}
   onOpen(){
@@ -46,7 +58,7 @@ class RecoveryModal extends Modal {
       let target=this.app.vault.getAbstractFileByPath(r.source)?r.source:'';
       const row=new Setting(this.contentEl).setName(r.source).setDesc(`포탈 ${Object.keys(r.portals).length}개 · ${target?'기존 입장 카드는 현재 위치 유지':'원래 Canvas 없음: 복원할 기존 Canvas를 선택하세요'}`);
       if(!target)row.addDropdown(d=>{d.addOption('','복원할 Canvas 선택');for(const f of candidates)d.addOption(f.path,f.path);d.onChange(value=>target=value);});
-      row.addButton(b=>b.setButtonText('이 Canvas 복원').setWarning().onClick(async()=>{if(!target){new Notice('복원할 기존 Canvas를 선택하세요.');return;}b.setDisabled(true);try{this.close();await this.plugin.beginRecovery(r,target);}catch(e){new Notice(e.message);b.setDisabled(false);}}));
+      row.addButton(b=>b.setButtonText('이 Canvas 복원').setWarning().onClick(()=>{if(!target){new Notice('복원할 기존 Canvas를 선택하세요.');return;}new RecoveryConfirmModal(this.app,target,this.payload.createdAt,()=>{this.close();void this.plugin.beginRecovery(r,target).catch(e=>new Notice(e.message));}).open();}));
     }
   }
   onClose(){this.contentEl.empty();}
@@ -54,7 +66,7 @@ class RecoveryModal extends Modal {
 class PortalSettings extends PluginSettingTab {
   display() {
     this.containerEl.empty();
-    this.containerEl.createEl('h2', { text: 'Canvas Portal · 백업과 복원' });
+    this.containerEl.createEl('h2', { text: '포탈 · 백업과 복원' });
     this.containerEl.createEl('p', { text: '최신 백업 1회분을 유지합니다. 새 백업을 검증한 뒤 이전 백업을 교체합니다.' });
     let folder=this.plugin.settings.backupFolder||'';
     new Setting(this.containerEl).setName('백업 폴더').setDesc('Vault 안의 폴더. 예: Canvas Portal Backups. 기존 백업 폴더를 지정해도 자동으로 복원하지 않습니다.').addText(t=>t.setValue(folder).setPlaceholder('Canvas Portal Backups').onChange(v=>folder=v)).addButton(b=>b.setButtonText('폴더 적용').onClick(async()=>{try{B.relative(folder);this.plugin.settings.backupFolder=folder;this.plugin.settings.autoMinutes=0;this.plugin.backupFingerprint=null;await this.plugin.saveData(this.plugin.settings);this.display();new Notice('폴더를 적용했습니다. 자동 백업은 필요한 경우 켜 주세요.');}catch(e){new Notice(e.message);}}));
@@ -62,11 +74,21 @@ class PortalSettings extends PluginSettingTab {
     new Setting(this.containerEl).setName('마지막 백업 상태').setDesc(this.plugin.settings.backupStatus||'아직 백업하지 않았습니다.');
     new Setting(this.containerEl).setName('지금 백업').setDesc('현재 Vault의 포탈을 지정 폴더에 저장합니다.').addButton(b=>b.setButtonText('지금 백업').setCta().onClick(async()=>{b.setDisabled(true);await this.plugin.runBackup(false);this.display();}));
     new Setting(this.containerEl).setName('백업 목록 확인·복원').setDesc('내용과 대상 Canvas를 확인한 뒤 직접 복원을 실행합니다.').addButton(b=>b.setButtonText('백업 목록 열기').onClick(async()=>{try{const payload=await this.plugin.backupStore().read();new RecoveryModal(this.plugin,payload).open();}catch(e){new Notice('백업을 읽지 못했습니다: '+e.message);}}));
+    this.safetyCopies();
     new Setting(this.containerEl).setName('플러그인 제거 준비').setDesc('최신 백업과 일반 Canvas 내보내기를 갱신·검증합니다. 플러그인을 삭제하지는 않습니다.').addButton(b=>b.setButtonText('제거 준비').onClick(async()=>{b.setDisabled(true);await this.plugin.runBackup(false,true);this.display();}));
-    new Setting(this.containerEl).setName('단축키').setDesc('설정 → 단축키에서 Canvas Portal을 검색해 생성과 입장·퇴장 단축키를 변경할 수 있습니다.');
+    new Setting(this.containerEl).setName('단축키').setDesc('설정 → 단축키에서 “UCT 포탈”을 검색해 생성과 입장·퇴장 단축키를 변경할 수 있습니다.');
     new Setting(this.containerEl).setName('발광 색상').setDesc('포탈 카드 주변 발광 색상').addColorPicker(c => c.setValue(this.plugin.settings.glowColor).onChange(async value => { this.plugin.settings.glowColor = value; this.plugin.applyColor(); await this.plugin.saveData(this.plugin.settings); }));
   }
 }
+
+// Copies are made automatically and grow with the Canvas, so show where they are and what they take.
+PortalSettings.prototype.safetyCopies=function(){
+  const store=this.plugin.safety?.store;if(!store)return;
+  const about='포탈이 있는 Canvas를 저장할 때 자동으로 만듭니다. Canvas마다 최근 20벌까지 이 컴퓨터에만 둡니다.';
+  const setting=new Setting(this.containerEl).setName('안전 사본').setDesc(`${about} 사용 용량을 확인하는 중…`).addButton(b=>b.setButtonText('폴더 열기').onClick(async()=>{const error=await require('electron').shell.openPath(store.base);if(error)new Notice('아직 안전 사본 폴더가 없거나 열 수 없습니다: '+error);}));
+  // Setting has a then method, so returning one from a promise callback makes the promise resolve it forever.
+  store.usage().then(({bytes,copies,canvases})=>{setting.setDesc(`${about} 지금 Canvas ${canvases}개, 사본 ${copies}벌, ${(bytes/1048576).toFixed(1)}MB · ${store.base}`);},e=>{setting.setDesc(`${about} 용량을 확인하지 못했습니다: ${e.message} · ${store.base}`);});
+};
 
 module.exports = class CanvasPortal extends Plugin {
   async onload() {
@@ -82,7 +104,7 @@ module.exports = class CanvasPortal extends Plugin {
     // Not registered: Obsidian runs registered cleanups before onunload, which would remove the
     // safe write before detach() saves and let the plain write empty the Canvas. onunload disposes it.
     this.addSettingTab(new PortalSettings(this.app, this));
-    this.addCommand({ id: 'create-select-portal', name: 'Create Portal · 선택 자료 묶기', checkCallback: checking => {
+    this.addCommand({ id: 'create-select-portal', name: '포탈 만들기 · 선택 자료 묶기', checkCallback: checking => {
       const s = this.active(); const enabled = !!s && !s.preview && !s.c.readonly && [...s.c.selection].some(n => s.c.nodes.has(n.id) && M.ref(n.getData())?.role!=='exit');
       if (!checking && enabled) this.askCreate(s); return enabled;
     }});
@@ -115,8 +137,9 @@ module.exports = class CanvasPortal extends Plugin {
       if (!hotkeys.some(h => this.matchesKey(e, h))) return;
       e.preventDefault(); e.stopImmediatePropagation(); this.navigate(s, action, e);
     };
-    window.addEventListener('keydown', this.keyHandler, true);
-    this.register(() => window.removeEventListener('keydown', this.keyHandler, true));
+    // Capture at the window so native node editing never consumes Ctrl+doubleclick.
+    const double=e=>[...this.sessions.values()].find(s=>s.c.wrapperEl.contains(e.target))?.double(e);
+    onEveryWindow(this,win=>{this.registerDomEvent(win,'keydown',this.keyHandler,true);this.registerDomEvent(win,'dblclick',double,true);});
     this.app.workspace.onLayoutReady(() => this.discover());
     this.registerInterval(window.setInterval(() => this.discover(), 1000));
     this.registerInterval(window.setInterval(()=>this.maybeAutoBackup(),10000));
@@ -216,6 +239,7 @@ module.exports = class CanvasPortal extends Plugin {
         try{const root=JSON.parse(await this.app.vault.read(f));if(Object.keys(root.canvasPortal?.portals||{}).length)records.push(B.record(f.path,root));}
         catch(e){skipped.push(`${f.path} (${e.message})`);console.warn('Canvas Portal backup skipped',f.path,e);}
       }
+      if(automatic&&!records.length&&!skipped.length)return true;
       if(!records.length)throw Error('백업할 포탈이 없습니다. 이전 백업은 유지합니다.');
       const fingerprint=B.digest(JSON.stringify(records));if(automatic&&fingerprint===this.backupFingerprint)return true;
       const result=await store.write(records);this.backupFingerprint=fingerprint;
@@ -241,6 +265,8 @@ module.exports = class CanvasPortal extends Plugin {
         this.flushEditors(s);this.capture(s);if(JSON.stringify(s.root)!==JSON.stringify(current))throw Error('미리보기 중 Canvas가 변경되었습니다. 다시 복원해 주세요.');
         const root=M.clone(draft.root);for(const n of draft.missing){const entry=root.nodes.find(x=>x.id===n.id);entry.x+=offset.x;entry.y+=offset.y;}
         M.validate(root);const text=JSON.stringify(root,null,'\t');s.v.requestSave?.cancel?.();
+        // Restoring replaces the portals and clears their history; without this copy there is no way back.
+        await this.safety.store.preserve(target,baseline);
         await B.atomicRestore(this.app.vault.adapter.basePath,target,baseline,text);
         s.root=root;s.current=null;s.histories.clear();s.archives.clear();this.show(s,root);this.decorate(s);await s.v.save();
         this.cancelPreview(s);new Notice('포탈을 백업 상태로 복원했습니다.');
@@ -253,7 +279,7 @@ module.exports = class CanvasPortal extends Plugin {
     host.addEventListener('pointerdown',async e=>{e.preventDefault();e.stopImmediatePropagation();if(e.button!==0||this.recoveryBusy)return;this.updatePreview(s,s.c.posFromEvt(e));if(!preview.valid){new Notice('기존 카드와 겹치지 않는 위치를 선택하세요.');return;}try{await commit(preview.offset);}catch(error){this.cancelPreview(s);new Notice('복원하지 못했습니다: '+error.message);}});
     s.c.wrapperEl.focus();this.updatePreview(s,s.c.posCenter());
   }
-  notifyError(error) { this.errors.push(String(error)); console.error('[Canvas Portal]', error); new Notice(`Canvas Portal: ${error.message || error}`); }
+  notifyError(error) { this.errors.push(String(error)); console.error('[Canvas Portal]', error); new Notice(`포탈: ${error.message || error}`); }
   active() { const leaf = this.app.workspace.getMostRecentLeaf(); return leaf && this.sessions.get(leaf.view); }
   selectedPortal(s) {
     if (s.busy || s.preview || s.c.selection.size !== 1) return null;
@@ -288,9 +314,27 @@ module.exports = class CanvasPortal extends Plugin {
   portal(s,id){return s.root.canvasPortal?.portals[id] || (s.linkBack?.id===id?s.linkBack.owner.root.canvasPortal.portals[id]:null);}
   addPortalMenu(s,menu){
     if(s.preview||s.c.readonly||menu.canvasPortalAdded)return;menu.canvasPortalAdded=true;
-    if([...s.c.selection].some(n=>s.c.nodes.has(n.id)&&M.ref(n.getData())?.role!=='exit'))menu.addItem(item=>item.setTitle('Create Portal').setSection('action').setIcon('log-in').onClick(()=>this.askCreate(s)));
-    const r=this.selectedPortal(s);if(r?.role==='entry'){menu.addItem(item=>item.setTitle('포탈 복제').setIcon('copy').onClick(()=>this.copyPortal(s,r.id)));menu.addItem(item=>item.setTitle('포탈 해제 · 현재 자료 꺼내기').setIcon('log-out').onClick(()=>this.beginUnportal(s,[r.id])));}
+    if([...s.c.selection].some(n=>s.c.nodes.has(n.id)&&M.ref(n.getData())?.role!=='exit'))menu.addItem(item=>item.setTitle('포탈 만들기').setSection('action').setIcon('log-in').onClick(()=>this.askCreate(s)));
+    if(s.current||s.linkBack)menu.addItem(item=>item.setTitle('포탈 나가기').setIcon('log-out').onClick(()=>this.leaveSpace(s)));
+    const r=this.selectedPortal(s);if(r?.role==='entry'){menu.addItem(item=>item.setTitle('포탈 입장').setIcon('log-in').onClick(()=>this.transition(s,r)));menu.addItem(item=>item.setTitle('포탈 복제').setIcon('copy').onClick(()=>this.copyPortal(s,r.id)));menu.addItem(item=>item.setTitle('포탈 해제 · 현재 자료 꺼내기').setIcon('log-out').onClick(()=>this.beginUnportal(s,[r.id])));}
     const ids=this.selectedEntries(s);if(ids.length){menu.addItem(item=>item.setTitle('다른 포탈로 이동').setIcon('folder-input').onClick(()=>this.beginMove(s,ids)));menu.addItem(item=>item.setTitle('포탈 삭제…').setIcon('trash-2').onClick(()=>this.askDelete(s,ids)));}
+  }
+  leaveSpace(s){return s.current?this.leave(s):this.leaveLink(s);}
+  spacePath(s,seen=new Set()){
+    if(seen.has(s))return [];seen.add(s);
+    const names=[],visited=new Set();let id=s.current;
+    while(id&&!visited.has(id)){visited.add(id);const p=s.root.canvasPortal?.portals[id];if(!p)break;names.unshift(p.name);id=p.parentId;}
+    const start=s.linkBack?[...this.spacePath(s.linkBack.owner,seen),this.portal(s,s.linkBack.id)?.name||M.fileTitle(s.path)]:[M.fileTitle(s.path)];
+    return [...start,...names];
+  }
+  // Inside a portal the Canvas looks like any other one, so say where this is and offer the way out.
+  showPath(s){
+    if(!s.current&&!s.linkBack){s.pathBar?.remove();s.pathBar=null;return;}
+    const label=this.spacePath(s).join(' › ');if(s.pathBar?.isConnected&&s.pathBar.dataset.path===label)return;
+    s.pathBar?.remove();const bar=s.pathBar=s.c.wrapperEl.createDiv({cls:'cp-path',attr:{role:'navigation','aria-label':'현재 포탈 위치'}});bar.dataset.path=label;
+    for(const type of ['pointerdown','mousedown','click','dblclick'])bar.addEventListener(type,e=>e.stopPropagation());
+    const exit=bar.createEl('button',{cls:'cp-path__exit',attr:{type:'button','aria-label':'포탈 나가기'}});setIcon(exit.createSpan(),'log-out');exit.createSpan({text:'나가기'});exit.addEventListener('click',()=>this.leaveSpace(s));
+    bar.createSpan({cls:'cp-path__names',text:label,attr:{title:label}});
   }
   currentData(s){return M.space(s.root,s.current);}
   async renameLinks(oldPath,newPath){
@@ -418,7 +462,7 @@ module.exports = class CanvasPortal extends Plugin {
       return d;
     });
     replace(c,'cloneData',original=>(data,offset)=>{
-      if(!data.canvasPortalTransfer&&data.nodes?.some(n=>M.ref(n))){new Notice('포탈을 복사하려면 Canvas Portal이 켜진 상태에서 다시 복사하세요.');return {nodes:[],edges:[]};}
+      if(!data.canvasPortalTransfer&&data.nodes?.some(n=>M.ref(n))){new Notice('포탈을 복사하려면 UCT가 켜진 상태에서 다시 복사하세요.');return {nodes:[],edges:[]};}
       if(!data.canvasPortalTransfer){
         // Obsidian replaces the ids in place and keeps the order. UCT copies card font sizes to the new ids.
         const before=(data.nodes||[]).map(n=>n.id),result=original.call(c,data,offset);
@@ -471,9 +515,6 @@ module.exports = class CanvasPortal extends Plugin {
       if (!r || !this.portal(s,r.id)) return;
       e.preventDefault(); e.stopImmediatePropagation(); this.transition(s, r);
     };
-    // Capture at the window so native node editing never consumes Ctrl+doubleclick.
-    s.doubleWindow = e => { if (c.wrapperEl.contains(e.target)) s.double(e); };
-    window.addEventListener('dblclick', s.doubleWindow, true);
     s.observer = new MutationObserver(() => this.queue(s));
     // Portal child replacement is handled by its render hook. Ordinary Markdown
     // and toolbar mutations do not require revisiting every card in the Canvas.
@@ -587,6 +628,7 @@ module.exports = class CanvasPortal extends Plugin {
     s.menuUndos.set(n, () => { if (had) n.showMenu = original; else delete n.showMenu; });
   }
   decorate(s) {
+    this.showPath(s);
     if (s.nodesDirty) {
       for(const [n,restore] of s.menuUndos)if(s.c.nodes.get(n.id)!==n){restore();s.menuUndos.delete(n);}
       s.portalNodes.clear();
@@ -607,14 +649,14 @@ module.exports = class CanvasPortal extends Plugin {
       if (!r || !p || !n.nodeEl) continue;
       n.nodeEl.classList.add('cp-portal', r.role === 'entry' ? 'cp-entry' : 'cp-exit');
       let marker = n.nodeEl.querySelector(':scope > .cp-marker');
-      if (!marker) { marker = document.createElement('div'); marker.className = 'cp-marker'; n.nodeEl.appendChild(marker); if (r.role === 'entry') { const icon = marker.createSpan({ cls: 'cp-enter-icon' }); setIcon(icon, p.type==='link'?'link':'log-in');icon.setAttribute('aria-label',p.type==='link'?'Link 포탈':'입장 포탈'); } marker.createSpan({ cls: 'cp-display-id', text: p.displayId }); }
+      if (!marker) { marker = document.createElement('div'); marker.className = 'cp-marker'; n.nodeEl.appendChild(marker); if (r.role === 'entry') { const icon = marker.createSpan({ cls: 'cp-enter-icon' }); setIcon(icon, p.type==='link'?'link':'log-in');icon.setAttribute('aria-label',p.type==='link'?'링크 포탈':'입장 포탈'); } else setIcon(marker.createSpan({cls:'cp-exit-icon'}),'log-out'); marker.createSpan({ cls: 'cp-display-id', text: r.role==='exit'?'나가기 · '+p.displayId:p.displayId }); }
       const styled=r.role==='entry'&&p.type!=='link';
       n.nodeEl.classList.toggle('cp-large-entry',styled);
       let large=n.nodeEl.querySelector(':scope > .cp-large-icon');
       if(styled&&!large){large=n.nodeEl.createDiv({cls:'cp-large-icon',attr:{'aria-hidden':'true'}});setIcon(large,'log-in');}
       if(!styled)large?.remove();
       if(styled){const width=Math.max(1,n.width),height=Math.max(1,n.height),size=Math.max(8,Math.min(64,width*.20,height*.45)),gap=Math.max(4,Math.min(24,width*.07));n.nodeEl.style.setProperty('--cp-icon-size',size+'px');n.nodeEl.style.setProperty('--cp-icon-gap',gap+'px');}
-      const id = marker.querySelector('.cp-display-id'); if (id.textContent !== p.displayId) id.textContent = p.displayId;
+      const id = marker.querySelector('.cp-display-id'); const number=r.role==='exit'?'나가기 · '+p.displayId:p.displayId;if (id.textContent !== number) id.textContent = number;
       if(p.type==='link'){
         let filename=marker.querySelector('.cp-link-filename');
         if(!filename)filename=marker.createSpan({cls:'cp-link-filename'});
@@ -724,9 +766,10 @@ module.exports = class CanvasPortal extends Plugin {
     this.queue(s);
   }
   transition(s, r) {if(r.role==='entry')return this.enter(s,r.id);if(r.role==='exit'&&s.current===r.id)return this.leave(s);if(r.role==='exit'&&s.linkBack?.id===r.id)return this.leaveLink(s);}
+  // Never a portal: with one selected, the key that just entered would go deeper instead of back out.
   selectLeftmostCard(s){
     const cards=[...s.c.nodes.values()].filter(n=>{
-      const data=n.getData();return data.type!=='group'&&M.ref(data)?.role!=='exit';
+      const data=n.getData();return data.type!=='group'&&!M.ref(data);
     });
     cards.sort((a,b)=>a.x-b.x||a.y-b.y||String(a.id).localeCompare(String(b.id)));
     if(cards.length)s.c.selectOnly(cards[0]);else s.c.deselectAll();
@@ -934,9 +977,9 @@ module.exports = class CanvasPortal extends Plugin {
     s.lastPosition=this.positionState(s);s.detaching=true;
     clearTimeout(s.positionTimer);this.pendingPositions.set(s.v,s.lastPosition);
     s.deleteModal?.close();
-    this.cancelPreview(s);
+    this.cancelPreview(s);s.pathBar?.remove();s.pathBar=null;
     if (s.frame != null) cancelAnimationFrame(s.frame);
-    s.observer?.disconnect(); window.removeEventListener('dblclick', s.doubleWindow, true);
+    s.observer?.disconnect();
     if (!closed) try {
       this.capture(s);
       if (s.current) { this.rememberHistory(s); s.current = null; this.show(s, s.root); }

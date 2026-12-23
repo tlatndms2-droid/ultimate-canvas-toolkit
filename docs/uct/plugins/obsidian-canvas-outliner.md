@@ -21,9 +21,9 @@ src/search.ts는 Canvas Search UI, 검색 후 카드 선택·화면 맞춤·Mark
 
 사용자 결정: **현재 공간의 라벨 있는 항목은 별도 수동 등록 없이 표시 자격을 얻고, 라벨과 캡션을 Outliner에서 확인하며, Canvas Search에 라벨도 넣는다.** 기존 수동 등록 항목/그룹 자격을 제거하라는 뜻은 아니다.
 
-## 발표 기능은 별도 기존 기능
+## 발표 기능은 제거했다
 
-presentation.ts에는 P 발표 전환, V Vision, O Remote, 발표 중 좌우 이동, 번호 이동, 영역과 읽기 전용 보호, 사이드바 복원 등이 있다. vision-group.ts와 area-selection.ts가 가시 영역·선택을 맡는다. 이 기능들은 삭제 승인 대상이 아니므로 단순 목록으로 축소하지 않는다.
+사용자 결정으로 발표 모드, 발표 순서, PT 그룹, PT Vision을 제거했다. Vision Group(vision-group.ts)과 O Remote, Alt+F Canvas Search는 유지한다. 저장 형식의 `steps`, `areas`, `current`, `presentation`과 발표 설정 값은 예전 기록을 보존하려고 남겨 두며, 어떤 코드도 읽거나 지우지 않는다.
 
 adapter.ts는 Canvas 접근/선택/확대, identity.ts는 Canvas 식별과 복제 시 상태 상속, storage.ts는 저장 안전성, copy.ts는 복사 관련 처리, pin.ts는 Remote 고정이다. 기존 보호·상속 정책은 파일 ID와 포탈 공간 ID를 분리해서 유지해야 한다.
 

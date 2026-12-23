@@ -50,3 +50,9 @@
 .cp-placement-host.is-blocked .cp-placement-status,.cp-placement-host.is-blocked .cp-placement-node { border-color:var(--color-red); }
 
 .canvas-node.cp-move-target .canvas-node-container { box-shadow:0 0 0 3px var(--color-red), 0 0 18px 4px rgba(var(--color-red-rgb),.55); }
+.cp-path { position:absolute; top:12px; left:12px; z-index:20; display:flex; align-items:center; gap:8px; max-width:min(60%,640px); padding:4px 10px 4px 4px; border:1px solid var(--background-modifier-border); border-radius:8px; background:var(--background-primary); box-shadow:var(--shadow-s); font-size:var(--font-ui-small,13px); color:var(--text-normal); }
+.cp-path__exit { flex-shrink:0; display:flex; align-items:center; gap:5px; }
+.cp-path__exit svg { display:block; width:14px; height:14px; }
+.cp-path__names { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.cp-marker .cp-exit-icon { display:flex; flex-shrink:0; color:var(--cp-glow); }
+.cp-marker .cp-exit-icon svg { width:16px; height:16px; stroke-width:1.8; }

@@ -1,8 +1,10 @@
+/** The one list of playable formats: icons, filters, previews and the large view all read it. */
+export const IMAGE_EXTENSIONS=new Set(['png','jpg','jpeg','gif','webp','svg','avif','bmp']);
+export const VIDEO_EXTENSIONS=new Set(['mp4','webm','mov','mkv','ogv','m4v']);
+export const AUDIO_EXTENSIONS=new Set(['mp3','wav','ogg','m4a','flac','aac','opus']);
 export function mediaKind(name:string):'image'|'video'|'audio'|null {
- const ext=name.split(/[?#]/)[0].split('.').pop()?.toLowerCase();
- if(['png','jpg','jpeg','gif','webp','svg','avif','bmp'].includes(ext??''))return 'image';
- if(['mp4','webm','mov','ogv','m4v'].includes(ext??''))return 'video';
- if(['mp3','wav','ogg','m4a','flac','aac','opus'].includes(ext??''))return 'audio';return null;
+ const ext=name.split(/[?#]/)[0].split('.').pop()?.toLowerCase()??'';
+ return IMAGE_EXTENSIONS.has(ext)?'image':VIDEO_EXTENSIONS.has(ext)?'video':AUDIO_EXTENSIONS.has(ext)?'audio':null;
 }
 /** Embedded cover bytes only. No network lookup or whole-library scan. */
 export function albumArt(buffer:ArrayBuffer):{data:Uint8Array;mime:string}|null {

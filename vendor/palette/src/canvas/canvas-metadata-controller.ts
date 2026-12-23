@@ -80,7 +80,8 @@ export class CanvasMetadataController {
     this.signatures.set(nodeEl, signature);
     nodeEl.addClass("cp-canvas-has-metadata", `cp-canvas-has-metadata--${type}`);
     if (linked) nodeEl.addClass("cp-canvas-linked");
-    const layer = nodeEl.createDiv({ cls: `cp-canvas-metadata cp-canvas-metadata--${type}`, attr: { "aria-label": "Canvas Palette metadata" } });
+    if (state.label) nodeEl.addClass("cp-canvas-has-label");
+    const layer = nodeEl.createDiv({ cls: `cp-canvas-metadata cp-canvas-metadata--${type}`, attr: { "aria-label": "라벨과 캡션" } });
     if (linked) {
       const linkLabel = `링크 ${numberedLink?.number}/${numberedLink?.total}`;
       const linkBadge = layer.createEl("button", { cls: "clickable-icon cp-canvas-link-badge", attr: { type: "button", "aria-label": linkLabel, title: linkLabel } });
@@ -127,7 +128,7 @@ export class CanvasMetadataController {
   }
 
   private makeInlineEditable(element: HTMLElement, label: string, value: string, onCommit: (value: string) => void): void {
-    element.setAttribute("title", `${label} (double-click)`);
+    element.setAttribute("title", `${label} (더블클릭하여 편집)`);
     element.addEventListener("pointerdown", (event) => event.stopPropagation());
     element.addEventListener("click", (event) => event.stopPropagation());
     element.addEventListener("dblclick", (event) => {
@@ -187,7 +188,7 @@ export class CanvasMetadataController {
     if (!(nodeEl instanceof HTMLElement)) return;
     this.resizeObserver.unobserve(nodeEl);
     nodeEl.removeClass("cp-canvas-has-metadata", "cp-canvas-has-metadata--text", "cp-canvas-has-metadata--file", "cp-canvas-has-metadata--group", "cp-canvas-has-metadata--unknown");
-    nodeEl.removeClass("cp-canvas-showing-back", "cp-canvas-linked");
+    nodeEl.removeClass("cp-canvas-showing-back", "cp-canvas-linked", "cp-canvas-has-label");
     nodeEl.querySelector(":scope > .cp-canvas-metadata")?.remove();
     nodeEl.style.removeProperty("--cp-canvas-meta-scale");
   }

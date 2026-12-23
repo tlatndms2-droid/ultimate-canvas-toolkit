@@ -8,6 +8,12 @@ export function sources(data: CanvasData, id: string): Card[] {
   ids.delete(id);
   return data.nodes.filter(n => ids.has(n.id) && n.type !== 'group').sort((a,b) => a.x-b.x || a.y-b.y || a.id.localeCompare(b.id));
 }
+/** Slide a new card past the cards already there, so it never covers one. Upward cards keep going up, away from the anchor. */
+function avoidCards(node:Card,nodes:Card[],direction:Direction,gap:number){
+  const cards=nodes.filter(n=>n.type!=='group');
+  const blocker=()=>cards.find(n=>n.x<node.x+node.width&&node.x<n.x+n.width&&n.y<node.y+node.height&&node.y<n.y+n.height);
+  for(let hit=blocker();hit;hit=blocker())node.y=direction==='up'?hit.y-node.height-gap:hit.y+hit.height+gap;
+}
 /** Compute the entire change before touching the live Canvas. */
 export function createLayout(input: CanvasData, op: Creation): CanvasData {
   const data: CanvasData = JSON.parse(JSON.stringify(input));
@@ -22,6 +28,7 @@ export function createLayout(input: CanvasData, op: Creation): CanvasData {
   if (dir==='left') node.x=anchor.x-width-gap;
   if (dir==='up') node.y=anchor.y-height-gap;
   if (dir==='down') node.y=anchor.y+anchor.height+gap;
+  avoidCards(node,data.nodes,dir,gap);
   data.nodes.push(node);
   const source = op.tab ? op.source : anchor.id;
   const parent=data.nodes.find(n=>n.id===source);

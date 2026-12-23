@@ -53,6 +53,14 @@ const sameBytes=(buffer,text)=>Buffer.isBuffer(buffer)?buffer.equals(bytes(text)
 function portal(d){return !!d?.portal}
 class SafetyStore {
   constructor(base,io=fs){this.base=base;this.io=io;this.pending=new Map();this.tracked=new Set();}
+  // Every copy of every Canvas, for the settings page.
+  async usage(){
+    let bytes=0,copies=0,canvases=0;let folders;
+    try{folders=await this.io.readdir(this.base)}catch(e){if(e.code!=='ENOENT')throw e;return {bytes,copies,canvases}}
+    for(const folder of folders){const dir=path.join(this.base,folder);let names;try{names=(await this.io.readdir(dir)).filter(n=>n.endsWith('.canvas'))}catch(e){if(e.code!=='ENOTDIR')throw e;continue}
+      if(names.length)canvases++;for(const name of names){bytes+=(await this.io.stat(path.join(dir,name))).size;copies++}}
+    return {bytes,copies,canvases};
+  }
   preserve(file,text){
     const parsed=parse(text);if(portal(parsed))this.tracked.add(file);
     const task=(this.pending.get(file)||Promise.resolve()).catch(()=>{}).then(()=>this.preserveNow(file,text,parsed));
@@ -87,7 +95,7 @@ async function protectedWrite(full,file,before,text,store,io=fs,unchanged){
   const concurrent=()=>Error('Canvas가 동시에 변경되어 저장을 중단했습니다. 로컬 복구 사본은 보존했습니다.');
   const old=parse(before),next=parse(text);
   if(!portal(old)&&!portal(next))return false;
-  if(!next||!portal(next)){await store.preserve(file,before);throw Error('포탈 데이터가 사라진 저장을 차단했습니다. 로컬 복구 사본을 확인하세요.');}
+  if(!next||!portal(next)){await store.preserve(file,before);throw Error('포탈 데이터가 사라진 저장을 차단했습니다. UCT 설정 → 포탈 → 안전 사본에서 이전 상태를 확인하세요.');}
   if(before===text){
     await store.preserve(file,before);
     // The verified recovery copy already holds these exact bytes. Avoid a
@@ -143,7 +151,7 @@ function install(adapter,base,onError,options={}){
         if(method==='process'&&text===before)return before;
         if(method==='process')copy=due(parse(text));
         try{
-          if(store.tracked.has(file)&&!portal(parse(text))){if(typeof before==='string')await store.preserve(file,before).catch(()=>{});throw Error('포탈 데이터가 사라진 저장을 차단했습니다. 로컬 복구 사본을 확인하세요.');}
+          if(store.tracked.has(file)&&!portal(parse(text))){if(typeof before==='string')await store.preserve(file,before).catch(()=>{});throw Error('포탈 데이터가 사라진 저장을 차단했습니다. UCT 설정 → 포탈 → 안전 사본에서 이전 상태를 확인하세요.');}
           // Reuse only the in-flight verification for this exact immutable string. When no copy
           // is due, the copy this session verified within the interval stands in for it.
           const protection={preserve:(candidate,data)=>candidate===file&&data===preservedText?preservedTask:copy?store.preserve(candidate,data):Promise.resolve()};

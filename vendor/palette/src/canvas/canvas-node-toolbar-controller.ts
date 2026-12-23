@@ -89,9 +89,9 @@ export class CanvasNodeToolbarController {
     this.clear(menuEl);
     menuEl.dataset.cpToolbarSelectionKey = selectionKey;
     menuEl.createSpan({ cls: "cp-canvas-toolbar-separator", attr: { "aria-hidden": "true" } });
-    this.button(menuEl, "inbox", "Collect to Mini Palette", (button) => this.actions.collectToMini(button));
-    this.button(menuEl, "scissors", "잘라내어 Mini Palette에 수집", () => this.actions.cutToMini(), "cp-canvas-toolbar-action--cut");
-    if (linked) this.button(menuEl, "unlink", "Unlink from Palette", () => this.actions.unlink(context.file.path, singleNodeId));
+    this.button(menuEl, "inbox", "Mini에 모으기", (button) => this.actions.collectToMini(button));
+    this.button(menuEl, "scissors", "잘라내어 Mini에 모으기", () => this.actions.cutToMini(), "cp-canvas-toolbar-action--cut");
+    if (linked) this.button(menuEl, "unlink", "Mini와 연결 끊기", () => this.actions.unlink(context.file.path, singleNodeId));
   }
 
   private remove(context: CanvasContext): void {

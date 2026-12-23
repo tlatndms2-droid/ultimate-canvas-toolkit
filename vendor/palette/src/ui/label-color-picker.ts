@@ -8,16 +8,16 @@ export function createLabelColorPicker(parent: HTMLElement, initialValue: string
   const root = parent.createDiv({ cls: "cp-label-color-picker" });
   const defaults = root.createDiv({ cls: "cp-label-color-presets" });
   const customSection = root.createDiv({ cls: "cp-label-color-custom" });
-  customSection.createDiv({ cls: "cp-label-color-custom__title", text: "Custom colors" });
+  customSection.createDiv({ cls: "cp-label-color-custom__title", text: "직접 고른 색" });
   const custom = customSection.createDiv({ cls: "cp-label-color-presets" });
-  const native = root.createEl("input", { cls: "cp-label-color-native", attr: { type: "color", "aria-label": "Add custom label color" } });
+  const native = root.createEl("input", { cls: "cp-label-color-native", attr: { type: "color", "aria-label": "색 직접 고르기" } });
   const normalizedCustom = [...new Set(savedCustomColors.map(normalizeColor).filter((color): color is string => Boolean(color) && !DEFAULT_LABEL_COLORS.includes(color as typeof DEFAULT_LABEL_COLORS[number])))];
   let value = normalizeColor(initialValue) ?? DEFAULT_LABEL_COLORS[6];
   if (!DEFAULT_LABEL_COLORS.includes(value as typeof DEFAULT_LABEL_COLORS[number]) && !normalizedCustom.includes(value)) normalizedCustom.unshift(value);
 
   const select = (color: string): void => { value = color; render(); };
   const swatch = (target: HTMLElement, color: string): void => {
-    const button = target.createEl("button", { cls: `cp-label-color-swatch${value === color ? " is-selected" : ""}`, attr: { type: "button", "aria-label": `Label color ${color}`, "aria-pressed": String(value === color) } });
+    const button = target.createEl("button", { cls: `cp-label-color-swatch${value === color ? " is-selected" : ""}`, attr: { type: "button", "aria-label": `라벨 색 ${color}`, "aria-pressed": String(value === color) } });
     button.style.setProperty("--cp-swatch-color", color);
     button.addEventListener("click", () => select(color));
   };
@@ -25,7 +25,7 @@ export function createLabelColorPicker(parent: HTMLElement, initialValue: string
     const restoreFocus = root.contains(document.activeElement);
     defaults.empty();
     for (const color of DEFAULT_LABEL_COLORS) swatch(defaults, color);
-    const add = defaults.createEl("button", { cls: "cp-label-color-swatch cp-label-color-add", text: "+", attr: { type: "button", "aria-label": "Add custom label color" } });
+    const add = defaults.createEl("button", { cls: "cp-label-color-swatch cp-label-color-add", text: "+", attr: { type: "button", "aria-label": "색 직접 고르기" } });
     add.addEventListener("click", () => { native.value = value; native.click(); });
     custom.empty();
     for (const color of normalizedCustom) swatch(custom, color);
