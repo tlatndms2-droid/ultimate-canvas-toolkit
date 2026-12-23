@@ -1,7 +1,7 @@
 import {Menu,TFile,Notice,MarkdownRenderer,Component,Modal,setIcon} from 'obsidian';
 import type UctPlugin from './main';
 import {uid,deleteFolder,folderCounts,folderSubtree,moveFolder,placeFolder,compareManualOrder,reorderItems,missingSource,hasOwnText,type StoredItem} from './library';
-import {itemKind,kindIcons,isCutBundle} from './item-kind';
+import {itemKind,kindIcons,isCutBundle,bundleText} from './item-kind';
 import {openItemPreview} from './item-preview';
 import {MiniBackup} from './backup';
 import {openSourceRelink} from './source-relink';
@@ -132,7 +132,7 @@ export class UctMini {
   private path(id:string|null):string{if(id===null)return 'Collect';const names:string[]=[];const seen=new Set<string>();while(id&&!seen.has(id)){seen.add(id);const folder=this.root.library.folders.find(f=>f.id===id);if(!folder)break;names.unshift(folder.name);id=folder.parentId;}return names.join(' / ');}
   private missing(item:StoredItem){return missingSource(item,path=>!!this.root.app.vault.getAbstractFileByPath(path));}
   kind(item:StoredItem):string{return itemKind(item).label;}
-  private list(){const subtree=folderSubtree(this.root.library,this.view);const items=Object.values(this.root.library.items).filter(item=>(this.global&&!!this.query||this.view.startsWith('type:')?this.view.startsWith('type:')&&!this.global?this.kind(item)===this.view.slice(5):true:this.view==='collect'?item.folderId===null:item.folderId!==null&&subtree.has(item.folderId))).filter(item=>!this.query||[item.displayTitle,item.label,item.caption,item.content,this.path(item.folderId)].some(v=>String(v??'').toLocaleLowerCase().includes(this.query.toLocaleLowerCase())));const sort=this.root.library.ui.sort;return items.sort((a,b)=>sort==='manual'?compareManualOrder(a,b):sort==='title-asc'?a.displayTitle.localeCompare(b.displayTitle):sort==='title-desc'?b.displayTitle.localeCompare(a.displayTitle):sort==='modified-asc'?a.modifiedAt-b.modifiedAt:b.modifiedAt-a.modifiedAt);}
+  private list(){const subtree=folderSubtree(this.root.library,this.view);const items=Object.values(this.root.library.items).filter(item=>(this.global&&!!this.query||this.view.startsWith('type:')?this.view.startsWith('type:')&&!this.global?this.kind(item)===this.view.slice(5):true:this.view==='collect'?item.folderId===null:item.folderId!==null&&subtree.has(item.folderId))).filter(item=>!this.query||[item.displayTitle,item.label,item.caption,item.content,this.path(item.folderId),bundleText(item)].some(v=>String(v??'').toLocaleLowerCase().includes(this.query.toLocaleLowerCase())));const sort=this.root.library.ui.sort;return items.sort((a,b)=>sort==='manual'?compareManualOrder(a,b):sort==='title-asc'?a.displayTitle.localeCompare(b.displayTitle):sort==='title-desc'?b.displayTitle.localeCompare(a.displayTitle):sort==='modified-asc'?a.modifiedAt-b.modifiedAt:b.modifiedAt-a.modifiedAt);}
   private menuOpen=false;
   /** Obsidian closes the menu before the same Esc reaches the panel, so the open state is held until that key event is over. */
   private showMenu(menu:Menu,event:MouseEvent){this.menuOpen=true;menu.onHide(()=>window.setTimeout(()=>{this.menuOpen=false;},0));menu.showAtMouseEvent(event);}

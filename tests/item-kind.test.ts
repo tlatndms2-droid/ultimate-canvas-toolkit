@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {itemKind,repairPortalPresentation} from '../src/item-kind.ts';
+import {bundleText,itemKind,repairPortalPresentation} from '../src/item-kind.ts';
 const base:any={id:'i',displayTitle:'title',folderId:null,origin:{},createdAt:1,modifiedAt:1};
 test('legacy markdown storage type distinguishes PDF and actual Markdown',()=>{assert.equal(itemKind({...base,type:'markdown',origin:{filePath:'test.pdf'}}).label,'PDF');assert.equal(itemKind({...base,type:'markdown',origin:{filePath:'note.md'}}).label,'Markdown');assert.equal(itemKind({...base,type:'card'}).label,'카드');});
 test('virtual portal containing a link portal is still a virtual portal',()=>{const transfer:any={nodes:[{canvasPortalRef:{role:'entry',id:'outer'}}],canvasPortalTransfer:{portals:{outer:{type:'select'},inner:{type:'link'}}}};assert.equal(itemKind({...base,uctPortal:{transfer,independent:true}}).label,'포탈');transfer.canvasPortalTransfer.portals.outer.type='link';assert.equal(itemKind({...base,uctPortal:{transfer,independent:true}}).label,'링크 포탈');});
@@ -12,4 +12,10 @@ test('cut bundle uses scissors without changing graph or native group icon',()=>
 test('text collected from a note is a card of its own, not the whole note',()=>{
  const base:any={id:'t',displayTitle:'t',folderId:null,createdAt:1,modifiedAt:1,origin:{filePath:'노트/a.md'}};
  assert.equal(itemKind({...base,type:'card',content:'모아 둔 문장'}).label,'카드');assert.equal(itemKind({...base,type:'markdown',content:'본문'}).label,'Markdown');
+});
+test('a search can reach text inside bundles and portals',()=>{
+ const group={nodes:[{id:'a',type:'text',text:'렌터카 예약'},{id:'b',type:'file',file:'사진/바다.png'}]};
+ assert.match(bundleText({...base,type:'group',group}),/렌터카[^]*바다\.png/);
+ const transfer={nodes:[{id:'p',type:'text',text:'여행\n\n<small class="cp-persistent-id">P-01</small>',canvasPortalRef:{id:'x',role:'entry'}}],canvasPortalTransfer:{portals:{x:{graph:{nodes:[{id:'c',type:'text',text:'숨은 메모'}]}}}}};
+ const text=bundleText({...base,type:'group',uctPortal:{transfer}});assert.match(text,/숨은 메모/);assert.doesNotMatch(text,/small/);
 });

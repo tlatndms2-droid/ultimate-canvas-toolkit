@@ -371,8 +371,8 @@ export class CanvasAdapter {
     const snapshot = serializeGroup(nodes, edges);
     snapshot.nodeBacks = Object.fromEntries(nodes.map((node) => [node.id, this.getMetadata(canvasPath, node.id)?.backContent ?? ""]).filter(([, back]) => Boolean(back)));
     snapshot.nodeMetadata = Object.fromEntries(nodes.map((node) => [node.id, this.getMetadata(canvasPath, node.id)]).filter((entry): entry is [string, PaletteMetadata] => Boolean(entry[1])).map(([id, value]) => [id, { ...value, tags: [...value.tags] }]));
-    const title = nodes.find((node) => node.type === "group")?.label ?? (plainTitle(nodes.find((node) => node.text)?.text ?? "") || "Canvas group");
-    return { id: createId("group"), type: "group", displayTitle: cutFromCanvas ? "잘라낸 묶음" : title.slice(0, 80), tags: metadata?.tags ?? [], label: metadata?.label ?? "", labelColor: metadata?.labelColor ?? "", caption: metadata?.caption ?? "", captionFontSize: metadata?.captionFontSize ?? 11, backContent: "", facesEnabled: false, createdAt: now, modifiedAt: metadata?.modifiedAt ?? now, origin: cutFromCanvas ? {} : { canvasPath, canvasNodeId: nodeId }, canvasPlacements: [], group: snapshot, cutFromCanvas };
+    const title = nodes.find((node) => node.type === "group")?.label ?? (plainTitle(nodes.find((node) => node.text)?.text ?? "") || nodes.find((node) => node.file)?.file?.split("/").pop() || (cutFromCanvas ? "잘라낸 묶음" : "Canvas group"));
+    return { id: createId("group"), type: "group", displayTitle: title.slice(0, 80), tags: metadata?.tags ?? [], label: metadata?.label ?? "", labelColor: metadata?.labelColor ?? "", caption: metadata?.caption ?? "", captionFontSize: metadata?.captionFontSize ?? 11, backContent: "", facesEnabled: false, createdAt: now, modifiedAt: metadata?.modifiedAt ?? now, origin: cutFromCanvas ? {} : { canvasPath, canvasNodeId: nodeId }, canvasPlacements: [], group: snapshot, cutFromCanvas };
   }
 
   private materializeItem(item: PaletteItem, x: number, y: number, usedNodeIds: Set<string>, usedEdgeIds: Set<string>, headingLevel?: number): RestoredMaterial | null {

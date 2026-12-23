@@ -33,3 +33,15 @@ export function itemKind(item:StoredItem):{label:string;icon:string}{
   if(item.type==='link')return {label:'웹 링크',icon:'globe'};
   return {label:'파일',icon:'file'};
 }
+const bundleTexts=new WeakMap<object,string>();
+/** Everything readable inside a bundle, portals' hidden spaces included. A stored bundle never changes, so it is read once. */
+export function bundleText(item:StoredItem):string {
+  const bundle=item.uctPortal?.transfer??item.group;if(!bundle)return '';
+  let text=bundleTexts.get(bundle);
+  if(text===undefined){
+    const graphs=[bundle,...Object.values(bundle.canvasPortalTransfer?.portals??{}).map((p:any)=>p.graph)];
+    text=graphs.flatMap((g:any)=>g?.nodes??[]).flatMap((n:any)=>[n.canvasPortalRef?String(n.text??'').split('\n')[0]:n.text,n.label,n.file?.split('/').pop(),n.url]).filter(Boolean).join('\n');
+    bundleTexts.set(bundle,text);
+  }
+  return text;
+}
