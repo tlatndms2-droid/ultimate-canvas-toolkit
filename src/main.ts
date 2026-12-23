@@ -3,7 +3,7 @@ import {queueJsonWrite} from './json-write';
 import {Plugin,PluginSettingTab,Setting,TFile,TFolder,Notice,normalizePath} from 'obsidian';
 import {promises as fs} from 'node:fs';
 import {join} from 'node:path';
-import {emptyLibrary,migratePalette,removeSource,renameSource,validateLibrary,type LibraryData} from './library';
+import {emptyLibrary,mergeUnclassified,migratePalette,removeSource,renameSource,validateLibrary,type LibraryData} from './library';
 import {MetadataEditor} from './metadata-editor';
 import {repairPortalPresentation} from './item-kind';
 import {UctMini} from './mini';
@@ -47,7 +47,7 @@ export default class UctPlugin extends Plugin {
   /** Window size and open state only; there is nothing to keep while the library file is unreadable. */
   async saveLibraryView(){if(!this.libraryError)await this.writeJSON(this.rootDir+'/library.json',this.library).catch(error=>console.error('UCT library view',error));}
   /** A damaged library stops only Mini. The other features load as usual. */
-  private async loadLibrary(){try{const persisted=await this.readJSON(this.rootDir+'/library.json');if(persisted){validateLibrary(persisted);this.library={...emptyLibrary(),...persisted,ui:{...emptyLibrary().ui,...persisted.ui}};}}catch(error){console.error('UCT library load',error);this.libraryError='Mini 보관함 파일(library.json)을 읽지 못해 Mini를 저장하지 않는 상태로 열었습니다. 파일은 그대로 두었습니다. UCT를 끄고 '+this.rootDir+'/library.json을 다른 이름으로 바꾼 뒤 다시 켜면 빈 보관함으로 시작하며, Mini의 “백업 → 백업에서 복구”로 자료를 되살릴 수 있습니다.';new Notice(this.libraryError,15000);}}
+  private async loadLibrary(){try{const persisted=await this.readJSON(this.rootDir+'/library.json');if(persisted){mergeUnclassified(persisted);validateLibrary(persisted);this.library={...emptyLibrary(),...persisted,ui:{...emptyLibrary().ui,...persisted.ui}};}}catch(error){console.error('UCT library load',error);this.libraryError='Mini 보관함 파일(library.json)을 읽지 못해 Mini를 저장하지 않는 상태로 열었습니다. 파일은 그대로 두었습니다. UCT를 끄고 '+this.rootDir+'/library.json을 다른 이름으로 바꾼 뒤 다시 켜면 빈 보관함으로 시작하며, Mini의 “백업 → 백업에서 복구”로 자료를 되살릴 수 있습니다.';new Notice(this.libraryError,15000);}}
   async flushPalette(){const palette=this.palette;if(palette.store.saveTimer!==null)window.clearTimeout(palette.store.saveTimer);palette.store.saveTimer=null;const settingsOnly=palette.store.settingsOnly;palette.store.settingsOnly=true;const data=paletteSettings(palette.store.data);await palette.saveData(data);if(!settingsOnly&&!this.libraryError)await this.saveLibrary();}
   bindLibrary(){if(this.palette){this.palette.store.data.items=this.library.items;this.palette.store.data.pendingItemIds=Object.values(this.library.items).filter(i=>i.folderId===null).map(i=>i.id);}}
   session(view?:any):any{return this.canvasRuntime.session(view);}

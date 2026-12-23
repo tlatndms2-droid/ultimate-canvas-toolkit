@@ -67,3 +67,8 @@ test('placement preserves a scrolled list without forcing a redundant top-of-lis
  const host={createDiv(){}};Object.defineProperty(host,'scrollTop',{get:()=>offset,set:(v:number)=>writes.push(v)});m.panel.querySelector=(s:string)=>s==='.uct-item-area'?host:s==='.uct-empty'?{}:null;
  m.previewHosts=new Map();m.list=()=>[];m.selected=[];m.focus=null;m.anchor=null;m.refreshPlacementState();assert.deepEqual(writes,offset===0?[]:[42]);}
 });
+test('a drop interrupted by the update is recovered although its item moved from 미분류 to Inbox',()=>{
+ const {journalWithInbox}=load('src/placement.ts');const journal=()=>({version:1,records:[{id:'r',itemSnapshots:{a:{id:'a',folderId:'unclassified'},b:{id:'b',folderId:'f'}}}]});
+ const moved=journalWithInbox(journal(),[{id:'f'}]);assert.equal(moved.records[0].itemSnapshots.a.folderId,null);assert.equal(moved.records[0].itemSnapshots.b.folderId,'f');
+ assert.deepEqual(journalWithInbox(journal(),[{id:'unclassified'}]),journal(),'a renamed 미분류 still exists');assert.equal(journalWithInbox(null,[]),null);
+});
