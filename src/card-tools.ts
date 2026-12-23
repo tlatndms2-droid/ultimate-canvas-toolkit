@@ -19,6 +19,10 @@ interface Host extends Plugin {canvasView():any}
 const isEditing=(node:any)=>Boolean(node?.isEditing);
 const selectionOf=(canvas:any):any[]=>canvas?.selection?[...canvas.selection].filter((n:any)=>canvas.nodes?.has(n.id)):[];
 
+/** A portal looks like a text card, but its contents live elsewhere, so merging, moving or cutting its text would leave them behind. */
+const isPortalCard=(node:any)=>Boolean(node?.getData?.()?.canvasPortalRef);
+const hasPortalCard=(canvas:any)=>selectionOf(canvas).some(isPortalCard);
+
 function activeCanvas(host:Host){const c=host.canvasView()?.canvas;return c&&!c.readonly?c:null;}
 
 // ---- Advanced Canvas: Group selected nodes ----
@@ -246,18 +250,18 @@ export function registerCardTools(host:Host){
   workspace.onLayoutReady(()=>onCanvasOpened(host));
   host.registerEvent(workspace.on('active-leaf-change',()=>onCanvasOpened(host)));
 
-  host.addCommand({id:'quick-merge-selected-cards',name:'Quick merge current selection',checkCallback:checking=>{const c=activeCanvas(host);if(!c||!selectionOf(c).length)return false;if(!checking)quickMerge(c);return true;}});
+  host.addCommand({id:'quick-merge-selected-cards',name:'Quick merge current selection',checkCallback:checking=>{const c=activeCanvas(host);if(!c||!selectionOf(c).length||hasPortalCard(c))return false;if(!checking)quickMerge(c);return true;}});
   host.addCommand({id:'create-group-around-selection',name:'Group selected nodes',checkCallback:checking=>{const c=host.canvasView()?.canvas;if(!c||!c.selection?.size)return false;if(!checking)createGroupAroundSelection(c);return true;}});
-  host.addCommand({id:'encapsulate-selection',name:'Encapsulate selection',checkCallback:checking=>{const c=activeCanvas(host);if(!c||!c.selection?.size)return false;if(!checking)runEncapsulate(host,c);return true;}});
+  host.addCommand({id:'encapsulate-selection',name:'Encapsulate selection',checkCallback:checking=>{const c=activeCanvas(host);if(!c||!c.selection?.size||hasPortalCard(c))return false;if(!checking)runEncapsulate(host,c);return true;}});
 
   host.registerEvent(workspace.on('canvas:selection-menu' as any,(menu:Menu,canvas:any)=>{
-    if(!canvas?.selection?.size)return;
+    if(!canvas?.selection?.size||hasPortalCard(canvas))return;
     placeUctSections(menu);
     menu.addItem(item=>item.setTitle('Quick merge').setIcon('file-plus').setSection(CARD_TOOLS_SECTION).onClick(()=>quickMerge(canvas)));
     menu.addItem(item=>item.setTitle('Encapsulate').setIcon('file-plus').setSection(CARD_TOOLS_SECTION).onClick(()=>runEncapsulate(host,canvas)));
   }));
   host.registerEvent(workspace.on('canvas:node-menu' as any,(menu:Menu,node:any)=>{
-    const text=node?.getData?.()?.text;if(typeof text!=='string'||!text.trim())return;
+    const text=node?.getData?.()?.text;if(typeof text!=='string'||!text.trim()||isPortalCard(node))return;
     placeUctSections(menu);
     menu.addItem(item=>item.setTitle('Split card...').setIcon('split').setSection(CARD_TOOLS_SECTION).onClick(()=>new SplitCardModal(host.app,node).open()));
   }));
