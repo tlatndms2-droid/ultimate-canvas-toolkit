@@ -12,3 +12,7 @@ function fixture(){
 test('a picture inside a link can be clicked, other pictures still wait for a double-click',()=>{
  const f=fixture();assert.equal(f.fire('click',target('img','a','.markdown-preview-view')),false);assert.equal(f.fire('click',target('img','.markdown-preview-view')),true);
 });
+test('double-clicking a label on a picture card leaves the event to the label editor',()=>{
+ const f=fixture();assert.equal(f.fire('mousedown',target('img','.canvas-node','.cp-canvas-metadata')),false);assert.equal(f.fire('dblclick',target('img','.canvas-node','.cp-canvas-metadata')),false);assert.equal(f.opened.length,0);
+ assert.equal(f.fire('dblclick',target('img','.canvas-node')),true);assert.equal(f.opened.length,1);
+});

@@ -5,6 +5,8 @@ import {mediaKind,albumArt} from './media-format';
 
 // Cards from other plugins (Freeform Link Cards) handle their own clicks; leave their images alone.
 const EXTERNAL_CARD='.freeform-link-card,.freeform-link-card-node';
+// Labels and captions sit on top of the card but open their own editor on a double-click.
+const CARD_TEXT='.cp-canvas-metadata,.uct-label-editor,.uct-caption-input,.uct-caption-add';
 
 export class MediaPreview {
  private current?:{el:HTMLElement;close:()=>void};private positions=new Map<string,number>();
@@ -16,7 +18,7 @@ export class MediaPreview {
   this.root.registerDomEvent(window,'dblclick',e=>this.doubleClick(e),true);
  }
  private doubleClick(e:MouseEvent){
-  const target=e.target as HTMLElement;if(target.closest('.uct-media-preview,.uct-mini,.uct-large-preview,.setting-item,.menu'))return;if(target.closest(EXTERNAL_CARD))return;
+  const target=e.target as HTMLElement;if(target.closest('.uct-media-preview,.uct-mini,.uct-large-preview,.setting-item,.menu'))return;if(target.closest(EXTERNAL_CARD)||target.closest(CARD_TEXT))return;
   // A press beside the media (title, border) counts only on image/video/audio file cards. Note and text
   // cards merely contain pictures, so their title and text keep Obsidian's own double-click.
   const direct=target.closest('img,video,audio');
