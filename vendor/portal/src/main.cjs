@@ -73,11 +73,20 @@ class PortalSettings extends PluginSettingTab {
     new Setting(this.containerEl).setName('마지막 백업 상태').setDesc(this.plugin.settings.backupStatus||'아직 백업하지 않았습니다.');
     new Setting(this.containerEl).setName('지금 백업').setDesc('현재 Vault의 포탈을 지정 폴더에 저장합니다.').addButton(b=>b.setButtonText('지금 백업').setCta().onClick(async()=>{b.setDisabled(true);await this.plugin.runBackup(false);this.display();}));
     new Setting(this.containerEl).setName('백업 목록 확인·복원').setDesc('내용과 대상 Canvas를 확인한 뒤 직접 복원을 실행합니다.').addButton(b=>b.setButtonText('백업 목록 열기').onClick(async()=>{try{const payload=await this.plugin.backupStore().read();new RecoveryModal(this.plugin,payload).open();}catch(e){new Notice('백업을 읽지 못했습니다: '+e.message);}}));
+    this.safetyCopies();
     new Setting(this.containerEl).setName('플러그인 제거 준비').setDesc('최신 백업과 일반 Canvas 내보내기를 갱신·검증합니다. 플러그인을 삭제하지는 않습니다.').addButton(b=>b.setButtonText('제거 준비').onClick(async()=>{b.setDisabled(true);await this.plugin.runBackup(false,true);this.display();}));
     new Setting(this.containerEl).setName('단축키').setDesc('설정 → 단축키에서 Canvas Portal을 검색해 생성과 입장·퇴장 단축키를 변경할 수 있습니다.');
     new Setting(this.containerEl).setName('발광 색상').setDesc('포탈 카드 주변 발광 색상').addColorPicker(c => c.setValue(this.plugin.settings.glowColor).onChange(async value => { this.plugin.settings.glowColor = value; this.plugin.applyColor(); await this.plugin.saveData(this.plugin.settings); }));
   }
 }
+
+// Copies are made automatically and grow with the Canvas, so show where they are and what they take.
+PortalSettings.prototype.safetyCopies=function(){
+  const store=this.plugin.safety?.store;if(!store)return;
+  const about='포탈이 있는 Canvas를 저장할 때 자동으로 만듭니다. Canvas마다 최근 20벌까지 이 컴퓨터에만 둡니다.';
+  const setting=new Setting(this.containerEl).setName('안전 사본').setDesc(`${about} 사용 용량을 확인하는 중…`).addButton(b=>b.setButtonText('폴더 열기').onClick(async()=>{const error=await require('electron').shell.openPath(store.base);if(error)new Notice('아직 안전 사본 폴더가 없거나 열 수 없습니다: '+error);}));
+  store.usage().then(({bytes,copies,canvases})=>setting.setDesc(`${about} 지금 Canvas ${canvases}개, 사본 ${copies}벌, ${(bytes/1048576).toFixed(1)}MB · ${store.base}`),e=>setting.setDesc(`${about} 용량을 확인하지 못했습니다: ${e.message} · ${store.base}`));
+};
 
 module.exports = class CanvasPortal extends Plugin {
   async onload() {
