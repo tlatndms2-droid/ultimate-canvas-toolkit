@@ -81,7 +81,7 @@ export class CanvasMetadataController {
     nodeEl.addClass("cp-canvas-has-metadata", `cp-canvas-has-metadata--${type}`);
     if (linked) nodeEl.addClass("cp-canvas-linked");
     if (state.label) nodeEl.addClass("cp-canvas-has-label");
-    const layer = nodeEl.createDiv({ cls: `cp-canvas-metadata cp-canvas-metadata--${type}`, attr: { "aria-label": type === "label" ? "라벨" : "캡션" } });
+    const layer = nodeEl.createDiv({ cls: `cp-canvas-metadata cp-canvas-metadata--${type}`, attr: { "aria-label": "라벨과 캡션" } });
     if (linked) {
       const linkLabel = `링크 ${numberedLink?.number}/${numberedLink?.total}`;
       const linkBadge = layer.createEl("button", { cls: "clickable-icon cp-canvas-link-badge", attr: { type: "button", "aria-label": linkLabel, title: linkLabel } });
