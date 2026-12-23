@@ -60,12 +60,12 @@ export class PdfViewer {
     this.root.setAttribute("aria-label", `${options.file.name} PDF 보기`);
     this.toolbar = this.root.createDiv({cls: "cpv-toolbar"});
     this.toolbar.setAttribute("role", "toolbar");
-    this.prev = this.button(this.toolbar, "chevron-left", "이전 페이지", () => this.go(this.state.page - (isSpread(this.state.layout) ? 2 : 1)));
+    this.prev = this.button(this.toolbar, "chevron-left", "이전 페이지", () => this.go(this.state.page - this.pageStep()));
     this.input = this.toolbar.createEl("input", {cls:"cpv-page-input", type:"number", attr: {"aria-label":"페이지 번호", min:"1", value:String(this.state.page)}});
     this.input.addEventListener("change", () => this.go(Number(this.input.value)));
     this.input.addEventListener("keydown", e => { e.stopPropagation(); if(e.key === "Enter") {this.go(Number(this.input.value));this.viewport.focus({preventScroll:true});} });
     this.total = this.toolbar.createSpan({cls:"cpv-page-total",text:"/ …"});
-    this.next = this.button(this.toolbar, "chevron-right", "다음 페이지", () => this.go(this.state.page + (isSpread(this.state.layout) ? 2 : 1)));
+    this.next = this.button(this.toolbar, "chevron-right", "다음 페이지", () => this.go(this.state.page + this.pageStep()));
     this.toolbar.createDiv({cls:"cpv-toolbar-space"});
     if (options.popup) {
       this.layoutButton = this.textButton(this.toolbar, layouts[this.state.layout], "페이지 배치", () => this.showLayout());
@@ -102,7 +102,7 @@ export class PdfViewer {
           if (key === "ArrowUp" || key === "ArrowDown") {
             this.viewport.scrollBy({top: key === "ArrowDown" ? 80 : -80});
           } else {
-            this.go(this.state.page + (key === "ArrowRight" || key === "PageDown" ? 1 : -1));
+            this.go(this.state.page + (key === "ArrowRight" || key === "PageDown" ? 1 : -1) * this.pageStep());
           }
         }
         return false;
@@ -251,6 +251,7 @@ export class PdfViewer {
     this.root.dataset.page=String(this.state.page);
     this.options.changed({...this.state});
   }
+  private pageStep() { return isSpread(this.state.layout) ? 2 : 1; }
   go(page: number) {
     if(!this.doc)return;
     this.state.page=clampPage(page,this.doc.numPages);this.changed();
