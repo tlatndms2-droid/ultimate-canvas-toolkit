@@ -39,7 +39,7 @@ export class VisionGroups {
   p.addCommand({id:'vg-vision-toggle',name:'VG Vision ON/OFF',checkCallback:checking=>{if(!this.p.adapter.canvas)return false;if(!checking)this.toggle();return true;}});
   p.register(()=>this.detach());
  }
- private available(){return !!this.p.adapter.canvas&&!!this.p.state()&&!this.p.state()?.presentation;}
+ private available(){return !!this.p.adapter.canvas&&!!this.p.state();}
  get visible(){return this.p.store.settings.vgVision!==false;}
  toggle(){this.p.store.settings.vgVision=!this.visible;this.p.adapter.canvas?.updateSelection(()=>{});void this.p.save();this.p.renderAll();}
  undoNative(redo=false){const c=this.p.adapter.canvas;if(this.nativeActionPath!==this.p.adapter.file?.path||!c)return false;c[redo?'redo':'undo']();void this.p.refresh();this.p.renderAll();return true;}
@@ -106,7 +106,10 @@ export class VisionGroups {
   c.updateSelection=selection;c.getIntersectingNodes=intersections;c.hitTestNode=hitTest;
   const independentDrag=function(this:any,...args:any[]){return independentVisionDrag(this,new Set((owner.p.state()?.visionGroups??[]).map(a=>a.id)),()=>drag.apply(this,args),args[2]);};
   c.handleSelectionDrag=independentDrag;
-  this.nativeRestore=()=>{if(c.updateSelection===selection)c.updateSelection=update;if(c.getIntersectingNodes===intersections)c.getIntersectingNodes=intersect;if(c.hitTestNode===hitTest)c.hitTestNode=hit;if(c.handleSelectionDrag===independentDrag)c.handleSelectionDrag=drag;};
+  const creation=c.showCreationMenu;
+  const creationMenu=function(this:any,menu:Menu,pos:any,size:any){creation.call(this,menu,pos,size);if(size?.width>0&&size?.height>0)menu.addItem(i=>i.setTitle('Vision Group 추가').setIcon(VISION_ICON).onClick(()=>owner.create({x:pos.x,y:pos.y,width:size.width,height:size.height})));};
+  if(creation)c.showCreationMenu=creationMenu;
+  this.nativeRestore=()=>{if(c.showCreationMenu===creationMenu)c.showCreationMenu=creation;if(c.updateSelection===selection)c.updateSelection=update;if(c.getIntersectingNodes===intersections)c.getIntersectingNodes=intersect;if(c.hitTestNode===hitTest)c.hitTestNode=hit;if(c.handleSelectionDrag===independentDrag)c.handleSelectionDrag=drag;};
   const group=wrapper.querySelector('.canvas-controls');if(group){this.toolbar=group.createEl('button',{cls:'canvas-control-item co-vg-toggle',attr:{'aria-label':'Vision Group 표시 전환','data-tooltip-position':'left'}});this.toolbar.onclick=()=>this.toggle();}
   const canvas=wrapper.querySelector('.canvas');
   if(canvas){const observer=new MutationObserver(()=>this.project());observer.observe(canvas,{childList:true});this.restore=()=>observer.disconnect();}

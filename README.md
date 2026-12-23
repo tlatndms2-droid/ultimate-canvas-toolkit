@@ -49,4 +49,4 @@ Storage 제목 옆 버튼으로 왼쪽 영역을 접고 중앙의 **Storage 펼�
 
 Canvas 라벨·캡션은 Enter 또는 바깥 클릭으로 저장하고 Esc로 취소합니다. 캡션은 카드 아래 16px 간격으로 표시하며, 캡션이 없는 카드 아래에 마우스를 가까이 가져가면 단순 +가 나타납니다. Canvas Search의 **내용/라벨** 선택에서 라벨만 검색할 수 있습니다.
 
-Waypoint 기능은 제거했습니다. 과거 Canvas의 Waypoint 기록은 삭제하지 않습니다. 발표 상단 버튼은 제거하고 동일 기능을 명령으로 제공합니다. [단축키와 명령](docs/uct/SHORTCUTS.md)을 참고하세요.
+Waypoint 기능은 제거했습니다. 과거 Canvas의 Waypoint 기록은 삭제하지 않습니다. 발표(Presentation) 기능도 제거했습니다. 예전에 만든 PT 그룹과 발표 순서 기록은 지우지 않고 화면에만 표시하지 않습니다. [단축키와 명령](docs/uct/SHORTCUTS.md)을 참고하세요.

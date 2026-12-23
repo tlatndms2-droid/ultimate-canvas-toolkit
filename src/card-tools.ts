@@ -11,7 +11,7 @@ const AUTO_HEIGHT_BUTTON_CLASS='canvas-loom-auto-height-toolbar-button';
 const AUTO_RESIZE_BUTTON_ID='auto-resize-height';
 const CARD_TOOLS_SECTION='uct-card-tools'; // groups these items in the right-click menu, with separators around them
 // Same order as vendor/outliner/src/main.ts uctSections: before Obsidian's default and "delete" groups.
-const placeUctSections=(menu:Menu)=>(menu as any).addSections?.(['uct-outliner','uct-presentation',CARD_TOOLS_SECTION]);
+const placeUctSections=(menu:Menu)=>(menu as any).addSections?.(['uct-outliner',CARD_TOOLS_SECTION]);
 const EDITING_CONFLICT='Exit card editing before modifying the Canvas';
 
 interface Host extends Plugin {canvasView():any}

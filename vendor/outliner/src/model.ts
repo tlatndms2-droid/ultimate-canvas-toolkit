@@ -5,12 +5,13 @@ export interface Ref {kind:'node'|'collection';id:string}
 export interface Collection {id:string;name:string;parent:string|null;refs:Ref[]}
 export interface Metadata {created:number|null;updated:number|null;signature:string;order:number;name?:string;fileSignature?:string}
 export interface Area {native?:boolean;id:string;name:string;x:number;y:number;width:number;height:number}
+// Presentation was removed. Its saved groups and order stay in the record untouched, and nothing reads or prunes them.
 export interface Step {id:string;kind:'node'|'area';target:string}
 export type SortMode='name'|'created'|'updated'|'size'|'custom';
 export interface CanvasState {identity?:string;identityInRecord?:boolean;visionGroups?:Area[];registered:string[];collections:Collection[];meta:Record<string,Metadata>;custom:Record<string,string[]>;steps:Step[];areas:Area[];current:string|null;presentation:boolean;snapshot:CanvasDocument|null}
-export interface Settings {vgVision?:boolean;remotePinned?:boolean;searchPinned?:boolean;sidebarEffectsOpen?:boolean;presentationHideSidebars:boolean;presentationSidebarRestore?:{left:boolean;right:boolean};sort:SortMode;descending:boolean;customOnly?:boolean;searchSize?:{width:number;height:number};remoteSize?:{width:number;height:number};icons:boolean;iconPosition:'left'|'right';order:boolean;orderMode:'icon'|'overlay'|'both';vision:boolean;groupFill:boolean;glow:boolean;dim:boolean;blur:boolean;dimStrength:number;blurStrength:number;glowStrength:number;fitPadding:number;animation:number;searchMode:'text'|'heading'|'line'|'all';heading:number;}
+export interface Settings {vgVision?:boolean;remotePinned?:boolean;searchPinned?:boolean;sort:SortMode;descending:boolean;customOnly?:boolean;searchSize?:{width:number;height:number};remoteSize?:{width:number;height:number};icons:boolean;iconPosition:'left'|'right';fitPadding:number;searchMode:'text'|'heading'|'line'|'all';heading:number;}
 export interface Store {identityTransfers?:Record<string,import('./identity').IdentityTransfer>;version:1;canvases:Record<string,CanvasState>;settings:Settings}
-export const defaultSettings:Settings={presentationHideSidebars:true,sort:'custom',descending:false,icons:true,iconPosition:'right',order:false,orderMode:'icon',vision:true,groupFill:true,glow:false,dim:false,blur:false,dimStrength:.5,blurStrength:3,glowStrength:12,fitPadding:40,animation:220,searchMode:'text',heading:2};
+export const defaultSettings:Settings={sort:'custom',descending:false,icons:true,iconPosition:'right',fitPadding:40,searchMode:'text',heading:2};
 export const emptyCanvas=():CanvasState=>({visionGroups:[],registered:[],collections:[],meta:{},custom:{},steps:[],areas:[],current:null,presentation:false,snapshot:null});
 export const emptyStore=():Store=>({version:1,canvases:{},settings:{...defaultSettings}});
 export const clone=<T>(x:T):T=>JSON.parse(JSON.stringify(x));
@@ -36,7 +37,7 @@ export function sync(state:CanvasState,doc:CanvasDocument,now=Date.now(),seriali
   if(snapshotChanged)state.snapshot=ownSnapshot(JSON.parse(raw),raw);
   const refsChanged=normalizeCollectionRefs(state,doc);return changed||refsChanged||snapshotChanged;
 }
-export function purgeMissing(s:CanvasState,ids=new Set(s.snapshot?.nodes.map(x=>x.id)||[])){if(s.visionGroups)s.visionGroups=s.visionGroups.filter(a=>!a.native||ids.has(a.id));s.registered=s.registered.filter(x=>ids.has(x));for(const c of s.collections)c.refs=c.refs.filter(x=>x.kind!=='node'||ids.has(x.id));s.steps=s.steps.filter(x=>x.kind!=='node'||ids.has(x.target));for(const id of Object.keys(s.meta))if(!ids.has(id))delete s.meta[id];if(!s.steps.some(x=>x.id===s.current))s.current=s.steps[0]?.id??null;}
+export function purgeMissing(s:CanvasState,ids=new Set(s.snapshot?.nodes.map(x=>x.id)||[])){if(s.visionGroups)s.visionGroups=s.visionGroups.filter(a=>!a.native||ids.has(a.id));s.registered=s.registered.filter(x=>ids.has(x));for(const c of s.collections)c.refs=c.refs.filter(x=>x.kind!=='node'||ids.has(x.id));for(const id of Object.keys(s.meta))if(!ids.has(id))delete s.meta[id];}
 export function hierarchy(doc:CanvasDocument,s:CanvasState){
   const groups=doc.nodes.filter(n=>n.type==='group'&&!s.visionGroups?.some(a=>a.id===n.id));const parents=new Map<string,string|null>();
   const choose=(list:CanvasNode[])=>list.sort((a,b)=>area(a)-area(b)||(s.meta[b.id]?.order??0)-(s.meta[a.id]?.order??0))[0]?.id??null;
@@ -52,7 +53,7 @@ export function sorted(nodes:CanvasNode[],s:CanvasState,settings:Settings,parent
   return [...nodes].sort((a,b)=>{let v=0;if(settings.sort==='name')v=nodeName(a,s).localeCompare(nodeName(b,s),'ko');else if(settings.sort==='size')v=area(a)-area(b);else{const x=s.meta[a.id]?.[settings.sort as 'created'|'updated']??null,y=s.meta[b.id]?.[settings.sort as 'created'|'updated']??null;if(x===null&&y!==null)return 1;if(y===null&&x!==null)return -1;v=(x??0)-(y??0);}return (settings.descending?-v:v)||a.id.localeCompare(b.id);});
 }
 export function register(s:CanvasState,ids:string[]){s.registered=[...new Set([...s.registered,...ids])];}
-export function unregister(s:CanvasState,id:string){s.registered=s.registered.filter(x=>x!==id);for(const c of s.collections)c.refs=c.refs.filter(x=>x.kind!=='node'||x.id!==id);s.steps=s.steps.filter(x=>x.kind!=='node'||x.target!==id);if(!s.steps.some(x=>x.id===s.current))s.current=s.steps[0]?.id??null;}
+export function unregister(s:CanvasState,id:string){s.registered=s.registered.filter(x=>x!==id);for(const c of s.collections)c.refs=c.refs.filter(x=>x.kind!=='node'||x.id!==id);}
 // A Canvas Group owns its children; ungrouped nodes have at most one Collection.
 export function normalizeCollectionRefs(s:CanvasState,doc:CanvasDocument){
  const {parents}=hierarchy(doc,s),seen=new Set<string>();let changed=false;
@@ -68,8 +69,6 @@ export function moveCollection(s:CanvasState,id:string,parent:string|null){let p
 export function deleteCollection(s:CanvasState,id:string,subtree:boolean){const c=s.collections.find(x=>x.id===id);if(!c)return;const remove=new Set([id]);if(subtree){let more=true;while(more){more=false;for(const x of s.collections)if(x.parent&&remove.has(x.parent)&&!remove.has(x.id)){remove.add(x.id);more=true;}}}else{for(const x of s.collections)if(x.parent===id)x.parent=c.parent;const parent=s.collections.find(x=>x.id===c.parent);if(parent)for(const ref of c.refs)if(!parent.refs.some(r=>r.kind===ref.kind&&r.id===ref.id))parent.refs.push(ref);}
   s.collections=s.collections.filter(x=>!remove.has(x.id));
 }
-export function validSteps(s:CanvasState,doc:CanvasDocument){return s.steps.filter(x=>x.kind==='area'?s.areas.some(a=>a.id===x.target):doc.nodes.some(n=>n.id===x.target));}
-export function navigate(s:CanvasState,doc:CanvasDocument,delta:number){const steps=validSteps(s,doc);if(!steps.length)return null;let i=steps.findIndex(x=>x.id===s.current);i=i<0?(delta>0?-1:0):i;const target=steps[(i+delta+steps.length)%steps.length];s.current=target.id;return target;}
 export interface SearchResult {mode?:'text'|'heading'|'line';node:CanvasNode;name:string;line?:number;text:string;heading?:number;start?:number;end?:number;collections?:string[]}
 export function searchTerms(query:string){return [...new Set(query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean))];}
 export function matchesSearch(text:string,query:string|string[]){const terms=typeof query==='string'?searchTerms(query):query;const lower=text.toLocaleLowerCase();return terms.every(term=>lower.includes(term));}
