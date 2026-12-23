@@ -315,7 +315,7 @@ export class CanvasAdapter {
   private async itemFromNode(node: CanvasNodeSnapshot, canvasPath: string): Promise<PaletteItem | null> {
     const now = Date.now();
     const metadata = this.getMetadata(canvasPath, node.id);
-    const common = { tags: metadata?.tags ?? [], label: metadata?.label ?? "", labelColor: metadata?.labelColor ?? "", caption: metadata?.caption ?? "", captionFontSize: metadata?.captionFontSize ?? 11, backContent: metadata?.backContent ?? "", facesEnabled: metadata?.facesEnabled ?? false, modifiedAt: metadata?.modifiedAt ?? now };
+    const common = { tags: metadata?.tags ?? [], label: metadata?.label ?? "", labelColor: metadata?.labelColor ?? "", caption: metadata?.caption ?? "", captionFontSize: metadata?.captionFontSize ?? 11, backContent: metadata?.backContent ?? "", facesEnabled: metadata?.facesEnabled ?? false, modifiedAt: metadata?.modifiedAt ?? now, ...(node.width > 0 && node.height > 0 ? { cardSize: { width: node.width, height: node.height } } : {}) };
     if (node.type === "file" && node.file) {
       const file = this.app.vault.getAbstractFileByPath(node.file);
       const extension = file instanceof TFile ? file.extension.toLowerCase() : "";
@@ -513,6 +513,7 @@ export class CanvasAdapter {
   }
 
   private itemNodeSize(item: PaletteItem, headingLevel?: number): { width: number; height: number } {
+    if (item.cardSize && !headingLevel) return { ...item.cardSize };
     if (item.type === "group") return { width: Math.max(280, item.group?.bounds.width ?? 280), height: Math.max(180, item.group?.bounds.height ?? 180) };
     const scale = headingLevel ? Math.max(0.72, 1 - (headingLevel - 1) * 0.08) : 1;
     if (item.type === "image" || item.type === "video") return { width: Math.round(360 * scale), height: Math.round(240 * scale) };
