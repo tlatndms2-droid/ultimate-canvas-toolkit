@@ -3,6 +3,7 @@ import {join} from 'path';
 import {createHash,randomUUID} from 'crypto';
 import {SettingsFile,validateStore,parseStore} from './storage';
 import {SnapshotBytes} from './snapshot-bytes';
+import {readsBackAs} from '../../../src/verified-read';
 import type {Store} from './model';
 type Part={file:string;hash:string};
 type Index={version:2;rootOrder:string[];order:string[];parts:Record<string,Part>;header:Omit<Store,'canvases'>};
@@ -22,7 +23,7 @@ export class CanvasSettingsFile {
  private async read(name:string):Promise<Buffer|null>{try{return await this.io.readFile(join(this.dir,name));}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return null;throw e;}}
  private async replace(name:string,raw:Buffer,expected:Buffer|null){
   const target=join(this.dir,name),temp=target+'.'+randomUUID()+'.tmp';
-  try{await this.io.writeFile(temp,raw);if(!raw.equals(await this.io.readFile(temp)))throw Error('Settings temporary write verification failed');if(!equal(await this.read(name),expected))throw Error('Settings changed externally during save');await this.io.rename(temp,target);}finally{await this.io.unlink(temp).catch(()=>{});}
+  try{await this.io.writeFile(temp,raw);if(!await readsBackAs(()=>this.io.readFile(temp),saved=>raw.equals(saved)))throw Error('Settings temporary write verification failed');if(!equal(await this.read(name),expected))throw Error('Settings changed externally during save');await this.io.rename(temp,target);}finally{await this.io.unlink(temp).catch(()=>{});}
  }
  private parse(raw:Buffer):Index{
   const value=JSON.parse(raw.toString('utf8'));
@@ -71,7 +72,7 @@ export class CanvasSettingsFile {
   // Never overwrite a revision. Failed or interrupted writes remain unreferenced.
   if(changed.length)await this.io.mkdir(join(this.dir,DIR),{recursive:true});
   for(const [key,old] of Object.entries(this.index?.parts??{}))if(!bytes.has(key)){const disk=await this.read(DIR+'/'+old.file);if(!disk||!this.raws.get(key)?.equals(disk))throw Error('Outliner revision changed externally');}
-  for(const key of changed){const old=this.index?.parts[key];if(old){const disk=await this.read(DIR+'/'+old.file);if(!disk||!this.raws.get(key)?.equals(disk))throw Error('Outliner revision changed externally');}const file=join(this.dir,DIR,parts[key].file),value=bytes.get(key)!;await this.io.writeFile(file,value,{flag:'wx'});if(!value.equals(await this.io.readFile(file)))throw Error('Outliner revision write verification failed');}
+  for(const key of changed){const old=this.index?.parts[key];if(old){const disk=await this.read(DIR+'/'+old.file);if(!disk||!this.raws.get(key)?.equals(disk))throw Error('Outliner revision changed externally');}const file=join(this.dir,DIR,parts[key].file),value=bytes.get(key)!;await this.io.writeFile(file,value,{flag:'wx'});if(!await readsBackAs(()=>this.io.readFile(file),saved=>value.equals(saved)))throw Error('Outliner revision write verification failed');}
   if(!this.index&&!equal(await this.read('data.json'),this.legacy))throw Error('Legacy settings changed externally during migration');
   const oldBackup=await this.read(BACKUP),backup=this.valid??raw;
   // On first migration this fully verified backup can finish an interrupted publication.

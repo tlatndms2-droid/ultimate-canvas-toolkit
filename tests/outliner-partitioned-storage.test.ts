@@ -1,5 +1,5 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';import {promises as fs} from 'node:fs';import path from 'node:path';import os from 'node:os';import {createRequire} from 'node:module';import vm from 'node:vm';import {buildSync} from 'esbuild';
-const native=createRequire(path.resolve('tests/outliner-partitioned-storage.test.ts')),module={exports:{} as any};vm.runInNewContext(buildSync({entryPoints:['vendor/outliner/src/partitioned-storage.ts'],bundle:true,platform:'node',format:'cjs',write:false}).outputFiles[0].text,{module,exports:module.exports,Buffer,crypto:globalThis.crypto,require:native});const File=module.exports.CanvasSettingsFile;
+const native=createRequire(path.resolve('tests/outliner-partitioned-storage.test.ts')),module={exports:{} as any};vm.runInNewContext(buildSync({entryPoints:['vendor/outliner/src/partitioned-storage.ts'],bundle:true,platform:'node',format:'cjs',write:false}).outputFiles[0].text,{module,exports:module.exports,Buffer,setTimeout,crypto:globalThis.crypto,require:native});const File=module.exports.CanvasSettingsFile;
 const store=()=>({version:1,settings:{sort:'custom'},canvases:{'가.canvas':{snapshot:{nodes:[{id:'a',text:'한글😀'}],edges:[]},registered:['a']},'나.canvas':{snapshot:{nodes:[{id:'b',text:'keep'}],edges:[]}},'가.canvas#uct-portal:p':{snapshot:{nodes:[{id:'inside'}],edges:[]}}},identityTransfers:{}});
 async function fixture(fn:(dir:string,data:any)=>Promise<void>){const dir=await fs.mkdtemp(path.join(os.tmpdir(),'uct-partitions-')),data=store();await fs.writeFile(path.join(dir,'data.json'),JSON.stringify(data));try{await fn(dir,data);}finally{assert.equal(path.dirname(dir),path.resolve(os.tmpdir()));assert(path.basename(dir).startsWith('uct-partitions-'));await fs.rm(dir,{recursive:true,force:true});}}
 const index=async(dir:string)=>JSON.parse(await fs.readFile(path.join(dir,'state-index.json'),'utf8'));
@@ -42,4 +42,11 @@ test('sweep removes only old unreferenced revisions and temp files, keeping inde
  for(const file of keep)await fs.utimes(path.join(revisions,file),past,past);
  assert.equal(await f.sweep(),2);await assert.rejects(fs.access(orphan));await assert.rejects(fs.access(temp));await fs.access(fresh);for(const file of keep)await fs.access(path.join(revisions,file));
  assert.equal(JSON.stringify((await new File(dir).load()).data),JSON.stringify(data));
+}));
+test('short reads right after writing a revision or index are checked again and saved',()=>fixture(async(dir,data)=>{
+ const seen=new Map<string,number>(),written=new Set<string>();
+ const f=new File(dir,{...fs,writeFile:async(file:any,...args:any[])=>{written.add(String(file));return (fs.writeFile as any)(file,...args);},readFile:async(file:any,...args:any[])=>{const raw=await (fs.readFile as any)(file,...args),key=String(file),n=seen.get(key)??0;seen.set(key,n+1);return written.has(key)&&n<1?raw.subarray(0,-1):raw;}});
+ await f.load();await f.save(data);data.settings.sort='changed';data.canvases['가.canvas'].registered=[];await f.save(data);
+ assert([...written].some(file=>file.includes('canvas-state-v2')));assert([...written].some(file=>file.endsWith('.tmp')));
+ const loaded=await new File(dir).load();assert.equal(loaded.recovered,false);assert.equal(JSON.stringify(loaded.data),JSON.stringify(data));
 }));
