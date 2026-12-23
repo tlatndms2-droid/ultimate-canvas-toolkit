@@ -1,5 +1,5 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import {groupBox,mergeCards,splitParts,splitPosition,autoResizeHeight} from '../src/canvas-tools.ts';
+import {groupBox,mergeCards,mergeMetadata,rewireEdges,splitParts,splitPosition,autoResizeHeight} from '../src/canvas-tools.ts';
 
 const n=(id:string,x:number,y:number,width=100,height=50)=>({id,type:'text',text:id,x,y,width,height});
 
@@ -34,4 +34,11 @@ test('signs inside a fenced code block never cut a card',()=>{
   assert.deepEqual(splitParts('# A\n'+code+'\n# B',{kind:'heading',level:1}),['# A\n'+code,'# B']);
   assert.deepEqual(splitParts(code+'\n---\n끝',{kind:'delimiter',delimiter:'---'}),[code,'끝']);
   assert.deepEqual(splitParts(code+'\n\n끝',{kind:'blank'}),[code,'끝']);
+});
+
+test('merging keeps outside lines, labels and captions',()=>{
+  const edges=[{id:'1',fromNode:'x',toNode:'a',toSide:'left'},{id:'2',fromNode:'a',toNode:'b'},{id:'3',fromNode:'b',toNode:'y'},{id:'4',fromNode:'x',toNode:'y'}];
+  assert.deepEqual(rewireEdges(edges,new Set(['a','b']),'m'),[{id:'1',fromNode:'x',toNode:'m',toSide:'left'},{id:'3',fromNode:'m',toNode:'y'}]);
+  assert.deepEqual(mergeMetadata([{label:'중요',labelColor:'#f00',caption:'하나'},undefined,{label:'중요',caption:'둘'},{label:'여행'}]),{label:'중요 · 여행',labelColor:'#f00',caption:'하나\n둘'});
+  assert.equal(mergeMetadata([undefined,{label:'',caption:''}]),null);
 });

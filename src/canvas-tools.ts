@@ -35,6 +35,18 @@ export function mergeCards(nodes:NodeData[]) {
   };
 }
 
+/** Lines that ran to a merged card now run to the card that replaced it; lines between merged cards have nothing left to join. */
+export function rewireEdges(edges:any[],merged:Set<string>,target:string):any[] {
+  return edges.filter(e=>merged.has(e.fromNode)!==merged.has(e.toNode)).map(e=>merged.has(e.fromNode)?{...e,fromNode:target}:{...e,toNode:target});
+}
+
+/** Labels and captions of the merged cards on one card: repeats are dropped and the first colour is kept. Null when there were none. */
+export function mergeMetadata(records:any[]):{label:string;labelColor:string;caption:string}|null {
+  const texts=(key:'label'|'caption')=>[...new Set(records.map(r=>String(r?.[key]??'').trim()).filter(Boolean))];
+  const labels=texts('label'),captions=texts('caption');if(!labels.length&&!captions.length)return null;
+  return {label:labels.join(' · '),labelColor:records.find(r=>r?.label&&r.labelColor)?.labelColor??'',caption:captions.join('\n')};
+}
+
 export type SplitMode={kind:'delimiter';delimiter:string}|{kind:'blank'}|{kind:'heading';level:number};
 
 const trimLeadingBlank=(part:string)=>part.replace(/^(?:[ \t]*\r?\n)+/,'');
