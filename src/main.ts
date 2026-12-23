@@ -165,7 +165,14 @@ export default class UctPlugin extends Plugin {
     return {...doc,nodes:doc.nodes.filter((n:any)=>n.canvasPortalRef?.role!=='exit').map((n:any)=>{const meta=records?.[n.id]??fallback?.[n.id]??n.uctMetadata;return {...n,uctLabel:meta?.label??'',uctCaption:meta?.caption??''};})};});
     const render=out.renderAll.bind(out);out.renderAll=()=>this.canvasRuntime.batch(render);
     out.uctSpaces=()=>this.portalSpaces(out.adapter.view);
+    out.uctSpaceIds=()=>this.portalSpaceIds(out.adapter.view);
     out.uctGoToSpace=(id:string|null)=>this.goToPortalSpace(out.adapter.view,id);
+  }
+  /** Which cards are in the root and in each in-file portal right now. */
+  portalSpaceIds(view:any):{key:string;ids:Set<string>}[]|null{
+    const session=this.session(view),path=view?.file?.path;if(!session?.root||!path||session.v.file?.path!==path)return null;
+    const idsOf=(graph:any)=>new Set<string>((graph?.nodes??[]).map((n:any)=>n.id));
+    return [{key:path,ids:idsOf(session.root)},...Object.entries<any>(session.root.canvasPortal?.portals??{}).filter(([,p])=>p?.type!=='link'&&p?.graph).map(([id,p])=>({key:path+'#uct-portal:'+id,ids:idsOf(p.graph)}))];
   }
   /** Every searchable space of the open file: the root and each in-file portal, with a readable path. */
   portalSpaces(view:any):{id:string|null;label:string;key:string;doc:any;current:boolean}[]|null{

@@ -39,6 +39,36 @@ export function sync(state:CanvasState,doc:CanvasDocument,now=Date.now(),seriali
   const refsChanged=normalizeCollectionRefs(state,doc);return changed||refsChanged||snapshotChanged;
 }
 export function purgeMissing(s:CanvasState,ids=new Set(s.snapshot?.nodes.map(x=>x.id)||[])){if(s.visionGroups)s.visionGroups=s.visionGroups.filter(a=>!a.native||ids.has(a.id));s.registered=s.registered.filter(x=>ids.has(x));for(const c of s.collections){c.refs=c.refs.filter(x=>x.kind!=='node'||ids.has(x.id));setHeld(c,(c.held??[]).filter(id=>ids.has(id)));}for(const id of Object.keys(s.meta))if(!ids.has(id))delete s.meta[id];}
+/** The same Collection in another space of the file, created with its parents when that space does not have it yet. */
+function sameCollection(from:CanvasState,to:CanvasState,id:string,seen=new Set<string>()):Collection|null{
+  const known=to.collections.find(c=>c.id===id);if(known)return known;
+  const source=from.collections.find(c=>c.id===id);if(!source||seen.has(id))return null;seen.add(id);
+  const copy:Collection={id,name:source.name,parent:source.parent?sameCollection(from,to,source.parent,seen)?.id??null:null,refs:[]};to.collections.push(copy);return copy;
+}
+function moveRecords(from:CanvasState,to:CanvasState,ids:Set<string>){
+  let order=Math.max(-1,...Object.values(to.meta).map(m=>m.order))+1;
+  for(const id of ids){to.meta[id]={...from.meta[id],order:order++};delete from.meta[id];}
+  register(to,from.registered.filter(id=>ids.has(id)));from.registered=from.registered.filter(id=>!ids.has(id));
+  const areas=(from.visionGroups??[]).filter(a=>ids.has(a.id));
+  if(areas.length){to.visionGroups=[...(to.visionGroups??[]).filter(a=>!ids.has(a.id)),...areas];from.visionGroups=from.visionGroups!.filter(a=>!ids.has(a.id));}
+  for(const c of [...from.collections]){
+    const isMoved=(r:Ref)=>r.kind==='node'&&ids.has(r.id),refs=c.refs.filter(isMoved),held=(c.held??[]).filter(id=>ids.has(id));if(!refs.length&&!held.length)continue;
+    const target=sameCollection(from,to,c.id)!;target.refs.push(...refs.filter(r=>!target.refs.some(x=>x.kind==='node'&&x.id===r.id)));setHeld(target,[...new Set([...(target.held??[]),...held])]);
+    c.refs=c.refs.filter(r=>!isMoved(r));setHeld(c,(c.held??[]).filter(id=>!ids.has(id)));
+  }
+  // The old space keeps its order list, so cards taken out of a portal return to their former place.
+  for(const [parent,list] of Object.entries(from.custom)){const moved=list.filter(id=>ids.has(id));if(moved.length)to.custom[parent]=[...new Set([...(to.custom[parent]??[]),...moved])];}
+}
+/** Making, dissolving or moving a portal keeps the card ids and only changes their space, so their records follow the ids. */
+export function adoptRecords(canvases:Record<string,CanvasState>,spaces:{key:string;ids:Set<string>}[],sources:string[]):boolean{
+  let changed=false;const present=new Map(spaces.map(s=>[s.key,s.ids]));
+  for(const {key,ids} of spaces)for(const source of sources){
+    const from=canvases[source];if(!from||source===key)continue;
+    const moved=[...ids].filter(id=>from.meta[id]&&!canvases[key]?.meta[id]&&!present.get(source)?.has(id));if(!moved.length)continue;
+    moveRecords(from,canvases[key]??=emptyCanvas(),new Set(moved));changed=true;
+  }
+  return changed;
+}
 export function hierarchy(doc:CanvasDocument,s:CanvasState){
   const groups=doc.nodes.filter(n=>n.type==='group'&&!s.visionGroups?.some(a=>a.id===n.id));const parents=new Map<string,string|null>();
   const choose=(list:CanvasNode[])=>list.sort((a,b)=>area(a)-area(b)||(s.meta[b.id]?.order??0)-(s.meta[a.id]?.order??0))[0]?.id??null;

@@ -26,3 +26,18 @@ test('Canvas Search ignores the hidden portal number and lists a matching line o
  const hits=find('여행');assert.deepEqual(hits.map((r:any)=>[r.node.id,r.mode,r.line]),[['n','heading',1],['p','line',1],['n','line',3]]);assert.equal(m.cardCount(hits),2);
  assert.deepEqual(find('여권 가방').map((r:any)=>[r.node.id,r.mode]),[['n','text']]);
 });
+test('Outliner records follow cards into a portal and back out, with their Collection, name and order',()=>{
+ const root='a.canvas',portal='a.canvas#uct-portal:p',s=m.emptyCanvas(),canvases:any={[root]:s};
+ m.sync(s,{nodes:[card('a',0),card('b',200),card('v',400,{type:'group'})],edges:[]});m.register(s,['a','b']);s.meta.a.name='이름';
+ s.collections=[collection('top'),{...collection('c','a'),parent:'top'}];s.custom={root:['b','a']};s.visionGroups=[{id:'v',name:'V',x:400,y:0,width:100,height:100,native:true}];
+ const before=json({registered:s.registered,collections:s.collections,custom:s.custom,visionGroups:s.visionGroups,name:s.meta.a.name});
+ const spaces=(rootIds:string[],portalIds?:string[])=>[{key:root,ids:new Set(rootIds)},...(portalIds?[{key:portal,ids:new Set(portalIds)}]:[])];
+ assert.equal(m.adoptRecords(canvases,spaces(['b','entry'],['a','v','exit']),Object.keys(canvases)),true);
+ const inside=canvases[portal];assert.deepEqual(json(inside.registered),['a']);assert.equal(inside.meta.a.name,'이름');assert.deepEqual(json(inside.collections.map((c:any)=>[c.id,c.parent,c.refs.length])),[['top',null,0],['c','top',1]]);assert.equal(inside.visionGroups[0].id,'v');
+ assert.deepEqual(json(s.registered),['b']);assert.equal(s.meta.a,undefined);
+ assert.equal(m.adoptRecords(canvases,spaces(['b','entry'],['a','v','exit']),Object.keys(canvases)),false);
+ m.purgeMissing(s,new Set(['b','entry']));
+ m.adoptRecords(canvases,spaces(['a','b','v']),Object.keys(canvases));
+ const after=json({registered:s.registered,collections:s.collections,custom:s.custom,visionGroups:s.visionGroups,name:s.meta.a.name});
+ assert.deepEqual({...after,registered:after.registered.sort()},before);
+});
