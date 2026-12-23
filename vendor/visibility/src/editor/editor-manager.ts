@@ -33,7 +33,7 @@ export class EditorManager {
 
   async openNode(view: CanvasViewLike, node: CanvasNodeLike): Promise<FloatingEditor | undefined> {
     if (!this.plugin.settings.quickEditorEnabled) {
-      new Notice("Canvas Visibility 설정에서 빠른 카드 편집기가 꺼져 있습니다.");
+      new Notice("빠른 편집기가 꺼져 있습니다. UCT 설정 → 편집기 · 캡션에서 켤 수 있습니다.");
       return;
     }
     const target = await this.buildTarget(view, node);

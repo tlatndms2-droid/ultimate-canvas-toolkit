@@ -51,10 +51,11 @@ test('a reassigned command no longer answers to its old default key',()=>{
   const caption=event('c',{code:'KeyC',altKey:true,target:f.target}),write=event('Enter',{ctrlKey:true,shiftKey:true,target:f.target});f.p.key(caption);f.p.key(write);
   assert.equal(caption.stopped,0);assert.equal(toggles,0);f.p.key(event('l',{code:'KeyL',altKey:true,target:f.target}));assert.deepEqual(f.counts(),[1,0]);
 });
-test('Enter is left to the open file menu and never opens an editor on a read-only Canvas',()=>{
+test('Enter is left to the open file menu and never opens an editor on a read-only Canvas or with the quick editor off',()=>{
   const f=canvasFixture();let opened=0;const insert={isOpen:true};f.p.modules={mindmap:{fileInsert:insert},editor:{editorManager:{openNode(){opened++;}}}};
   const menu=event('Enter',{target:f.target});f.p.key(menu);assert.equal(menu.stopped,0);assert.equal(opened,0);
   insert.isOpen=false;const plain=event('Enter',{target:f.target});f.p.key(plain);assert.equal(plain.stopped,1);assert.equal(opened,1);
+  f.p.modules.editor.settings={quickEditorEnabled:false};const off=event('Enter',{target:f.target});f.p.key(off);assert.equal(off.stopped,0);assert.equal(opened,1);f.p.modules.editor.settings.quickEditorEnabled=true;
   f.p.canvasView().canvas.readonly=true;const locked=event('Enter',{target:f.target});f.p.key(locked);assert.equal(locked.stopped,0);assert.equal(opened,1);
 });
 test('Actual media handler supports key-only play/rate, guards modifiers/repeats, and closes from controls',()=>{
