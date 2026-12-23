@@ -46,7 +46,7 @@ test('Mini PDF preview does not render after closing while getPage is pending',a
  // Execute the actual preview method with a delayed PDF page, without opening Obsidian.
  class TFile{extension='pdf';}
  class Component{load(){}unload(){}}
- const exports={};const context={exports,module:{exports},require:()=>({TFile,Component}),console};
+ const exports={};const context={exports,module:{exports},require:()=>({TFile,Component,hasOwnText:()=>false}),console};
  vm.runInNewContext(transformSync(readFileSync(resolve('src/mini.ts'),'utf8'),{loader:'ts',format:'cjs'}).code,context);
  for(const close of [false,true]){
   let resolvePage!:(page:any)=>void,signalStarted!:()=>void;
