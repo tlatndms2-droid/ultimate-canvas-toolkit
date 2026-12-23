@@ -34,16 +34,22 @@ export default class UctPlugin extends Plugin {
   get basePath():string{return (this.app.vault.adapter as any).getBasePath();}
   get rootDir():string{return this.manifest.dir??normalizePath(this.app.vault.configDir+'/plugins/'+this.manifest.id);}
   async readJSON(relative:string,fallback:any=null):Promise<any>{try{return JSON.parse(await fs.readFile(join(this.basePath,relative),'utf8'));}catch(e:any){if(e.code==='ENOENT')return fallback;throw e;}}
-  writeJSON(relative:string,data:any):Promise<void>{const raw=JSON.stringify(data,null,2),library=relative===this.rootDir+'/library.json',palette=relative===this.rootDir+'/modules/palette/data.json';const write=queueJsonWrite(this.queues,relative,join(this.basePath,relative),raw,library||palette);return library?write.then(()=>{this.savedLibraryJSON=raw;}):write;}
+  writeJSON(relative:string,data:any):Promise<void>{const raw=JSON.stringify(data,null,2),library=relative===this.rootDir+'/library.json',palette=relative===this.rootDir+'/modules/palette/data.json';if(library&&this.libraryError)return Promise.reject(Error(this.libraryError));const write=queueJsonWrite(this.queues,relative,join(this.basePath,relative),raw,library||palette);return library?write.then(()=>{this.savedLibraryJSON=raw;}):write;}
   /** Bumped on every save so Mini can tell it is stale without turning the whole 50MB+ library into text. */
   libraryRevision=0;
+  /** Set when library.json could not be read. Nothing may write that file then, or the damaged original would be replaced by an empty library. */
+  libraryError:string|null=null;
   // A write cut off by closing Obsidian leaves library.json.<id>.tmp behind (13~55MB each) and nothing
   // else ever removes it. Clear ones older than a minute so a write in progress is never touched.
   async removeStaleTemps(){const dir=join(this.basePath,this.rootDir);try{for(const name of await fs.readdir(dir)){if(!/^library.json.[0-9a-f-]{36}.tmp$/.test(name))continue;const full=join(dir,name);if(Date.now()-(await fs.stat(full)).mtimeMs>60000)await fs.rm(full,{force:true});}}catch(error){console.warn('UCT: could not clear leftover library temp files',error);}}
   async saveLibrary(){this.libraryRevision++;this.bindLibrary();const before=this.savedLibraryJSON;await this.writeJSON(this.rootDir+'/library.json',this.library);if(before!==this.savedLibraryJSON&&!this.stopped)this.mini?.refresh();}
   /** For actions nobody awaits: a failed save must still reach the user. */
-  async saveLibraryOrWarn(){try{await this.saveLibrary();}catch(error){console.error('UCT library save',error);new Notice('Mini 보관함을 저장하지 못했습니다. 방금 바꾼 내용이 다음 실행 때 사라질 수 있습니다.');}}
-  async flushPalette(){const palette=this.palette;if(palette.store.saveTimer!==null)window.clearTimeout(palette.store.saveTimer);palette.store.saveTimer=null;const settingsOnly=palette.store.settingsOnly;palette.store.settingsOnly=true;const data=paletteSettings(palette.store.data);await palette.saveData(data);if(!settingsOnly)await this.saveLibrary();}
+  async saveLibraryOrWarn(){try{await this.saveLibrary();}catch(error){console.error('UCT library save',error);new Notice(this.libraryError??'Mini 보관함을 저장하지 못했습니다. 방금 바꾼 내용이 다음 실행 때 사라질 수 있습니다.');}}
+  /** Window size and open state only; there is nothing to keep while the library file is unreadable. */
+  async saveLibraryView(){if(!this.libraryError)await this.writeJSON(this.rootDir+'/library.json',this.library).catch(error=>console.error('UCT library view',error));}
+  /** A damaged library stops only Mini. The other features load as usual. */
+  private async loadLibrary(){try{const persisted=await this.readJSON(this.rootDir+'/library.json');if(persisted){validateLibrary(persisted);this.library={...emptyLibrary(),...persisted,ui:{...emptyLibrary().ui,...persisted.ui}};}}catch(error){console.error('UCT library load',error);this.libraryError='Mini 보관함 파일(library.json)을 읽지 못해 Mini를 저장하지 않는 상태로 열었습니다. 파일은 그대로 두었습니다. UCT를 끄고 '+this.rootDir+'/library.json을 다른 이름으로 바꾼 뒤 다시 켜면 빈 보관함으로 시작하며, Mini의 “백업 → 백업에서 복구”로 자료를 되살릴 수 있습니다.';new Notice(this.libraryError,15000);}}
+  async flushPalette(){const palette=this.palette;if(palette.store.saveTimer!==null)window.clearTimeout(palette.store.saveTimer);palette.store.saveTimer=null;const settingsOnly=palette.store.settingsOnly;palette.store.settingsOnly=true;const data=paletteSettings(palette.store.data);await palette.saveData(data);if(!settingsOnly&&!this.libraryError)await this.saveLibrary();}
   bindLibrary(){if(this.palette){this.palette.store.data.items=this.library.items;this.palette.store.data.pendingItemIds=Object.values(this.library.items).filter(i=>i.folderId===null).map(i=>i.id);}}
   session(view?:any):any{return this.canvasRuntime.session(view);}
   canvasView():any {return this.canvasRuntime.current();}
@@ -64,7 +70,7 @@ export default class UctPlugin extends Plugin {
       if(change.kinds.has('space')||change.kinds.has('graph'))this.modules.pdf?.scan();
       this.addCaptionButtons(change.view,change.kinds.has('space')||change.kinds.has('graph')?undefined:change.ids);
     }));
-    const persisted=await this.readJSON(this.rootDir+'/library.json');if(persisted){validateLibrary(persisted);this.library={...emptyLibrary(),...persisted,ui:{...emptyLibrary().ui,...persisted.ui}};}
+    await this.loadLibrary();
     this.savedLibraryJSON=JSON.stringify(this.library,null,2);
     void this.removeStaleTemps();
     this.metadataEditor=new MetadataEditor(this);this.mini=new UctMini(this);this.placement=new MiniPlacement(this);
@@ -95,10 +101,10 @@ export default class UctPlugin extends Plugin {
       module.miniPalette=this.mini;
       module.collectCanvasSelection=(anchor?:HTMLElement)=>this.collectFromButton(anchor);module.cutCanvasSelection=()=>this.collect(true);
       module.syncPaletteItemToCanvas=async()=>{};
-      module.handleVaultRename=async(file:any,oldPath:string)=>{renameSource(this.library,oldPath,file.path);const records=module.store.data.canvasNodeMetadata;for(const key of Object.keys(records)){if(key===oldPath||key.startsWith(oldPath+'#uct-portal:')||key.startsWith(oldPath+'/')){records[file.path+key.slice(oldPath.length)]=records[key];delete records[key];}}module.store.changed();await this.saveLibrary();};
-      module.store.reconcileDeletedFile=(path:string,folder:boolean)=>{removeSource(this.library,path,folder);void this.saveLibraryOrWarn();};
+      module.handleVaultRename=async(file:any,oldPath:string)=>{renameSource(this.library,oldPath,file.path);const records=module.store.data.canvasNodeMetadata;for(const key of Object.keys(records)){if(key===oldPath||key.startsWith(oldPath+'#uct-portal:')||key.startsWith(oldPath+'/')){records[file.path+key.slice(oldPath.length)]=records[key];delete records[key];}}module.store.changed();if(!this.libraryError)await this.saveLibrary();};
+      module.store.reconcileDeletedFile=(path:string,folder:boolean)=>{if(this.libraryError)return;removeSource(this.library,path,folder);void this.saveLibraryOrWarn();};
     });
-    migratePalette(this.library,this.legacyPalette??this.palette.store.data);for(const item of Object.values(this.library.items))repairPortalPresentation(item);this.bindLibrary();
+    if(!this.libraryError)migratePalette(this.library,this.legacyPalette??this.palette.store.data);for(const item of Object.values(this.library.items))repairPortalPresentation(item);this.bindLibrary();
     const palette=this.palette;
     palette.canvas.openContexts=()=>this.canvasRuntime.all().map(view=>({file:view.file,view,runtime:view.canvas}));
     palette.canvas.contextForTarget=(target:EventTarget|null)=>{if(!(target instanceof Node))return null;const view=this.canvasRuntime.target(target);return view?{file:view.file,view,runtime:view.canvas}:null;};
@@ -115,7 +121,8 @@ export default class UctPlugin extends Plugin {
     palette.uctEditLabel=(path:string,id:string)=>{const view=this.app.workspace.getLeavesOfType('canvas').map(l=>l.view as any).find(v=>v.file?.path===path&&v.canvas.nodes.has(id));if(view)this.metadataEditor.label(view,view.canvas.nodes.get(id),true);};
     palette.uctEditCaption=(path:string,id:string)=>{const view=this.app.workspace.getLeavesOfType('canvas').map(l=>l.view as any).find(v=>v.file?.path===path&&v.canvas.nodes.has(id));if(view)this.editCaption(id,view);};
     palette.editCanvasNodesMetadata=(nodes:any[])=>{const view=this.canvasView();if(nodes[0])this.metadataEditor.label(view,nodes[0]);};
-    await this.placement.initialize();
+    // An empty stand-in library would make unfinished placements look settled and drop their recovery records.
+    if(!this.libraryError)await this.placement.initialize();
     this.enrichOutliner();
     this.addSettingTab(new UctSettings(this.app,this));
     registerCardTools(this);
@@ -136,7 +143,7 @@ export default class UctPlugin extends Plugin {
       return [...record.addedNodes].some(n=>n instanceof Element&&!n.matches('.uct-mini,.modal-container')&&(n.matches('.canvas-node')||!!n.querySelector('.canvas-node')));
     }))this.scheduleCaptionButtons();});observer.observe(this.app.workspace.containerEl,{childList:true,subtree:true});this.register(()=>observer.disconnect());
     this.app.workspace.onLayoutReady(()=>{this.canvasRuntime.sync();this.spaceChanged();this.addCaptionButtons();});
-    await this.saveLibrary();
+    if(!this.libraryError)await this.saveLibrary();
   }
   private async loadFeature(name:string,Constructor:any,oldId:string,configure?:(module:any)=>void){
     const dir=this.rootDir+'/modules/'+name;await fs.mkdir(join(this.basePath,dir),{recursive:true});
