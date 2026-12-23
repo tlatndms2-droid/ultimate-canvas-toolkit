@@ -22,6 +22,14 @@ export const clone=<T>(x:T):T=>JSON.parse(JSON.stringify(x));
 export function copyOutlinerHistory(state:CanvasState):CanvasState {
  return {...clone({...state,snapshot:null}),snapshot:state.snapshot};
 }
+type ListPart='registered'|'collections'|'custom';
+/** Undo touches only what Outliner list actions change. Vision Groups, card dates and old records stay as they are now. Returns what changed. */
+export function restoreOutlinerHistory(state:CanvasState,previous:CanvasState):string[]{
+ const changed:string[]=[];
+ for(const [part,label] of [['registered','등록'],['collections','Collection'],['custom','순서']] as [ListPart,string][])if(JSON.stringify(state[part])!==JSON.stringify(previous[part])){(state as any)[part]=clone(previous[part]);changed.push(label);}
+ let renamed=false;for(const [id,meta] of Object.entries(state.meta)){const name=previous.meta[id]?.name;if(!previous.meta[id]||meta.name===name)continue;renamed=true;if(name===undefined)delete meta.name;else meta.name=name;}
+ if(renamed)changed.push('표시 이름');return changed;
+}
 export const uid=()=>crypto.randomUUID();
 export function contains(a:Pick<CanvasNode,'x'|'y'|'width'|'height'>,b:Pick<CanvasNode,'x'|'y'|'width'|'height'>){return b.x>=a.x&&b.y>=a.y&&b.x+b.width<=a.x+a.width&&b.y+b.height<=a.y+a.height;}
 export const area=(n:{width:number;height:number})=>n.width*n.height;

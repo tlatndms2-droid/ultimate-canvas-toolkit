@@ -41,3 +41,10 @@ test('Outliner records follow cards into a portal and back out, with their Colle
  const after=json({registered:s.registered,collections:s.collections,custom:s.custom,visionGroups:s.visionGroups,name:s.meta.a.name});
  assert.deepEqual({...after,registered:after.registered.sort()},before);
 });
+test('Outliner Undo restores only the list change and leaves later Vision Groups and card records alone',()=>{
+ const s=m.emptyCanvas();m.sync(s,{nodes:[card('a',0)],edges:[]},1);m.register(s,['a']);
+ const history=m.copyOutlinerHistory(s);s.meta.a.name='새 이름';
+ s.visionGroups=[{id:'v',name:'V',x:0,y:0,width:1,height:1,native:true}];s.areas=[{id:'p',name:'P',x:9,y:0,width:1,height:1}];m.sync(s,{nodes:[card('a',0,{text:'고침'}),card('b',9)],edges:[]},5);
+ assert.deepEqual(json(m.restoreOutlinerHistory(s,history)),['표시 이름']);
+ assert.equal(s.meta.a.name,undefined);assert.equal(s.meta.a.updated,5);assert.ok(s.meta.b);assert.equal(s.visionGroups.length,1);assert.equal(s.areas[0].x,9);
+});
