@@ -43,12 +43,12 @@ function emit(target:Target,type:string,extra:any={}){
  for(const current of path){invoke(current,false);if(event.stopped)break;}
  return event;
 }
-async function fixture(showColors=false){
+async function fixture(showColors=false,label='기존 라벨'){
  const document=new Document(),window=new Target(),module={exports:{} as any};document.parentNode=window;
  const built=await build({entryPoints:['src/metadata-editor.ts'],bundle:true,platform:'node',format:'cjs',write:false});
  vm.runInNewContext(built.outputFiles[0].text,{module,exports:module.exports,document,HTMLElement:Element,Node:Element,console,Date});
  const wrapper=document.body.createDiv(),nodeEl=wrapper.createDiv(),view={file:{path:'background.canvas'},canvas:{readonly:false,wrapperEl:wrapper,selection:new Set<any>()}},node={id:'node',nodeEl,getData:()=>({type:'text'})};view.canvas.selection.add(node);
- const original={label:'기존 라벨',labelColor:'#7c3aed',caption:'배경 포탈 캡션',modifiedAt:1},writes:any[]=[],metadataArgs:any[][]=[];
+ const original={label,labelColor:'#7c3aed',caption:'배경 포탈 캡션',modifiedAt:1},writes:any[]=[],metadataArgs:any[][]=[];
  let refreshes=0,canvasKeys=0,canvasEditors=0,canvasLookups=0,compositionToggles=0;
  const root={register(){},spaceKey:(path:string,target:any)=>{assert.equal(target,view);return path+'#uct-portal:background';},metadata:(...args:any[])=>{metadataArgs.push(args);assert.equal(args[2],view);return original;},
   palette:{store:{data:{canvasNodeMetadata:{},settings:{labelColorPresets:[]}},setMetadataRecord:(...args:any[])=>writes.push(args),changed(){},addLabelColorPreset(){}}},modules:{outliner:{refresh(){refreshes++;}},mindmap:{panels:{key(){canvasKeys++;return false;}}},editor:{editorManager:{openNode(){canvasEditors++;}}}},
@@ -111,4 +111,9 @@ test('the root capture handler and label fallback cannot commit the same Enter e
  for(const listener of fallback)listener.fn(enter);
  assert.equal(f.writes.length,1);assert.equal(f.refreshes(),1);assert.equal(f.editor.handleKey(enter),false);
  assert.deepEqual(f.canvasCalls(),{canvasKeys:0,canvasEditors:0,canvasLookups:0,compositionToggles:0});
+});
+
+test('leaving an untouched new label creates no label, while clearing an old one still removes it',async()=>{
+ const fresh=await fixture(false,'');assert.equal(fresh.input.value,'');emit(fresh.document.body,'pointerdown');assert.equal(fresh.host.isConnected,false);assert.equal(fresh.writes.length,0);
+ const cleared=await fixture();cleared.input.value='';emit(cleared.document.body,'pointerdown');assert.equal(cleared.writes.length,1);assert.equal(cleared.writes[0][2].label,'');
 });
