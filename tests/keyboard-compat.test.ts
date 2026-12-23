@@ -28,7 +28,7 @@ function canvasFixture(){
   const Plugin=load('src/main.ts',{document:{body}}).default;
   const p=Object.create(Plugin.prototype),node={getData:()=>({type:'text'}),nodeEl:{querySelector:()=>media}},view={canvas:{selection:new Set([node]),wrapperEl:{contains:(e:any)=>e===target}}};
   let labels=0,captions=0;
-  Object.assign(p,{modules:{},composition:{opened:false},app:{workspace:{getMostRecentLeaf:()=>({view})}},canvasView:()=>view,editLabel:()=>labels++,editCaption:()=>captions++});
+  Object.assign(p,{manifest:{id:'uct'},modules:{},composition:{opened:false},app:{workspace:{getMostRecentLeaf:()=>({view})}},canvasView:()=>view,editLabel:()=>labels++,editCaption:()=>captions++});
   return {p,target,body,media,counts:()=>[labels,captions]};
 }
 test('Canvas key-only Alt+L/C and Space invoke once, including matching code',()=>{
@@ -45,6 +45,11 @@ test('Canvas fallback does not claim editing fields, unrelated surfaces, IME, re
   }
   for(const modifier of ['altKey','ctrlKey','shiftKey','metaKey']){const e=event(' ',{target:f.target,[modifier]:true});f.p.key(e);assert.equal(e.prevented,0);}
   assert.deepEqual(f.counts(),[0,0]);assert.equal(f.media.plays,0);
+});
+test('a reassigned command no longer answers to its old default key',()=>{
+  const f=canvasFixture(),custom:any={'uct:create-caption':[{modifiers:['Alt'],key:'9'}],'uct:composition-open':[]};f.p.app.hotkeyManager={getHotkeys:(id:string)=>custom[id]};let toggles=0;f.p.composition.toggle=()=>toggles++;
+  const caption=event('c',{code:'KeyC',altKey:true,target:f.target}),write=event('Enter',{ctrlKey:true,shiftKey:true,target:f.target});f.p.key(caption);f.p.key(write);
+  assert.equal(caption.stopped,0);assert.equal(toggles,0);f.p.key(event('l',{code:'KeyL',altKey:true,target:f.target}));assert.deepEqual(f.counts(),[1,0]);
 });
 test('Enter is left to the open file menu and never opens an editor on a read-only Canvas',()=>{
   const f=canvasFixture();let opened=0;const insert={isOpen:true};f.p.modules={mindmap:{fileInsert:insert},editor:{editorManager:{openNode(){opened++;}}}};

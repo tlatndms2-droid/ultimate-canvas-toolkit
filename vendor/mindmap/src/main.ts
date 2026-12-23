@@ -221,6 +221,8 @@ export default class CanvasMindmap extends Plugin {
  private selected(c:Canvas){const s=[...c.selection] as any[];return s.length===1&&c.nodes.has(s[0].id)&&s[0].getData().type!=='group'?s[0]:null;}
  private initializeDimensions(c:Canvas){const d=c.config?.defaultTextNodeDimensions;if(d&&Number.isFinite(d.width)&&Number.isFinite(d.height)&&(this.settings.width===null||this.settings.height===null)){this.settings.width??=d.width;this.settings.height??=d.height;void this.persist();}}
  private canUseCardCommand(c:Canvas,allowEditing=false){const active=document.activeElement;return c&&!c.readonly&&(allowEditing||![...c.nodes.values()].some((n:any)=>n.isEditing))&&!active?.closest('.modal-container')&&(!active?.closest('input,textarea,[contenteditable="true"]')||(allowEditing&&!!active.closest('.canvas-node')))&&!document.querySelector('.menu');}
+ /** Physical-key matching stands in for a command only while its default hotkey has not been reassigned. */
+ private usesDefaultHotkey(command:string){return (this.app as any)?.hotkeyManager?.getHotkeys?.(this.manifest.id+':'+command)===undefined;}
  private stop(e:KeyboardEvent){e.preventDefault();e.stopImmediatePropagation();}
  private mediaKey(e:KeyboardEvent,c:Canvas){
   if(e.key!=='Enter'||e.ctrlKey||e.shiftKey||e.altKey||e.metaKey||e.isComposing||c.readonly||this.menu||this.linkMenu)return false;
@@ -291,14 +293,14 @@ export default class CanvasMindmap extends Plugin {
   const frame=target?.ownerDocument?.defaultView?.frameElement;
   const insideCard=[...c.nodes.values()].some((node:any)=>node.isEditing&&(node.nodeEl.contains(target)||(frame&&node.nodeEl.contains(frame))));
   if(input&&!insideCard)return;
-  if(e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&(e.code==='KeyR'||e.code==='KeyM')&&this.canUseCardCommand(c,true)){
+  if(e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&(e.code==='KeyR'||e.code==='KeyM')&&this.usesDefaultHotkey(e.code==='KeyR'?'toggle-auto-resize':'card-context-menu')&&this.canUseCardCommand(c,true)){
    this.stop(e);if(e.repeat)return;if(this.altTap)this.altTap.clean=false;this.reset();
    if(e.code==='KeyR')void this.sizes.fitSelection(c).catch(console.error);else if(c.selection.size)this.openCardContext(c);return;
   }
   if(this.toolbarKey(e,c))return;
   if(this.mediaKey(e,c))return;
   // Match physical keys before Obsidian's character-based hotkeys (ㅁ/ㄴ in Korean).
-  if(!editing&&!input&&n&&e.ctrlKey&&e.shiftKey&&!e.altKey&&!e.metaKey&&(e.code==='KeyA'||e.code==='KeyS')){
+  if(!editing&&!input&&n&&e.ctrlKey&&e.shiftKey&&!e.altKey&&!e.metaKey&&(e.code==='KeyA'||e.code==='KeyS')&&this.usesDefaultHotkey(e.code==='KeyA'?'connect-direction':'reverse-connection')){
    this.stop(e);if(e.repeat||this.handledConnectionEvents.has(e))return;
    if(e.code==='KeyA'){this.reset();this.sizes.finish();this.connectHeld=c;this.showConnectHint();}
    else this.openReverse(c);
@@ -309,7 +311,7 @@ export default class CanvasMindmap extends Plugin {
    this.stop(e);if(e.repeat)return;this.reset();this.clearConnectHint();this.sizes.finish();this.selections.observe(c);this.selections.capture(c);
    c.requestPushHistory.cancel?.();c.pushHistory(c.getData());for(const card of cards)c.removeNode(card);c.deselectAll();c.pushHistory(c.getData());c.requestSave(false);return;
   }
-  if(e.code==='KeyL'&&!editing&&e.ctrlKey&&e.shiftKey&&!e.altKey&&!e.metaKey&&c.selection.size){this.stop(e);if(this.shouldRunConnectionCommand(e))this.arrange(c);return;}
+  if(e.code==='KeyL'&&!editing&&e.ctrlKey&&e.shiftKey&&!e.altKey&&!e.metaKey&&c.selection.size&&this.usesDefaultHotkey('arrange-connected')){this.stop(e);if(this.shouldRunConnectionCommand(e))this.arrange(c);return;}
   this.sizes.observe(c);this.selections.observe(c);this.editorCamera.observe(c);
   if(this.linkMenuKey(e,c)||this.connectionKey(e,c))return;
   if(!editing&&n&&e.ctrlKey&&e.shiftKey&&!e.altKey&&!e.metaKey&&(e.key==='Control'||e.key==='Shift')){if(!e.repeat){this.reset();this.linkTimer=window.setTimeout(()=>{this.linkTimer=null;if(this.current()===c&&this.selected(c)?.id===n.id&&!n.isEditing)this.showLinkMenu(c,n.id,[]);},500);}return;}

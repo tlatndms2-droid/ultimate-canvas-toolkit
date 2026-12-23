@@ -28,7 +28,7 @@ export class CompositionMode {
  private restoreCommands?:()=>void;
  handleKey(e:KeyboardEvent){
   if(!this.session||e.isComposing)return;const s=this.session;
-  if(e.key==='Escape'||(e.key==='Enter'&&e.ctrlKey&&e.shiftKey&&!e.altKey)){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat&&!this.toggling&&!this.opening&&!this.closing)void this.close();return;}
+  if(e.key==='Escape'||(e.key==='Enter'&&e.ctrlKey&&e.shiftKey&&!e.altKey&&this.root.usesDefaultHotkey('composition-open'))){e.preventDefault();e.stopImmediatePropagation();if(!e.repeat&&!this.toggling&&!this.opening&&!this.closing)void this.close();return;}
   if((e.ctrlKey||e.metaKey)&&!e.altKey&&['z','y'].includes(e.key.toLowerCase())){e.preventDefault();e.stopImmediatePropagation();if(e.key.toLowerCase()==='y'||e.shiftKey)s.view.editor.redo();else s.view.editor.undo();return;}
   // Isolate native editor events from UCT Canvas capture handlers.
  }
