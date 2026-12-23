@@ -1,3 +1,4 @@
+import {plainTitle} from '../../../src/plain-title';
 import {hasHiddenContent,outlinerSnapshot,ownSnapshot,snapshotText} from './snapshot';
 export interface CanvasNode {id:string;type:string;x:number;y:number;width:number;height:number;text?:string;file?:string;url?:string;label?:string;subpath?:string;[key:string]:unknown}
 export interface CanvasDocument {canvasOutliner?:{version:1;id:string};nodes:CanvasNode[];edges:unknown[]}
@@ -46,7 +47,7 @@ export function hierarchy(doc:CanvasDocument,s:CanvasState){
   for(const id of s.registered){if(!doc.nodes.some(x=>x.id===id&&x.type!=='group'))continue;let p=parents.get(id);const seen=new Set<string>();while(p&&!seen.has(p)){seen.add(p);counts.set(p,(counts.get(p)||0)+1);p=parents.get(p);}}
   return {parents,counts};
 }
-export function nodeName(n:CanvasNode,s:CanvasState){return s.meta[n.id]?.name||(n.type==='group'?n.label:(n.text||'').split(/\r?\n/).find(x=>x.trim())?.replace(/^#+\s*/,''))||n.file?.split('/').pop()||n.url||'Item';}
+export function nodeName(n:CanvasNode,s:CanvasState){return s.meta[n.id]?.name||(n.type==='group'?n.label:plainTitle(n.text||''))||n.file?.split('/').pop()||n.url||'Item';}
 export function sorted(nodes:CanvasNode[],s:CanvasState,settings:Settings,parent='root'){
   if(settings.sort==='custom'){const order=s.custom[parent]??[];const index=new Map<string,number>();order.forEach((id,i)=>{if(!index.has(id))index.set(id,i);});return [...nodes].sort((a,b)=>(index.get(a.id)??1e9)-(index.get(b.id)??1e9));}
   const order=s.custom[parent]??[];const index=new Map(order.map((x,i)=>[x,i]));

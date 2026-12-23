@@ -1,3 +1,4 @@
+import { plainTitle } from "../../../../src/plain-title";
 import { App, Notice, TFile, requestUrl } from "obsidian";
 import { createId } from "../core/ids";
 import type { CanvasEdgeSnapshot, CanvasNodeSnapshot, PaletteItem, PaletteItemType, PaletteMetadata } from "../core/types";
@@ -328,7 +329,7 @@ export class CanvasAdapter {
       const preview = await this.captureLinkPreview(url, fallback);
       return { id: createId("link"), type: "link", displayTitle: preview.title, ...common, facesEnabled: false, backContent: "", createdAt: now, origin: { canvasPath, canvasNodeId: node.id }, canvasPlacements: [], webLink: { url, siteName: preview.siteName, description: preview.description, thumbnailUrl: preview.thumbnailUrl, width: node.width || 280, height: node.height || 180, color: node.color, capturedAt: now } };
     }
-    return { id: createId("card"), type: "card", displayTitle: (node.text ?? "Canvas card").split(/\r?\n/, 1)[0].slice(0, 80), ...common, facesEnabled: metadata?.facesEnabled ?? false, createdAt: now, origin: { canvasPath, canvasNodeId: node.id }, canvasPlacements: [], content: node.text ?? "" };
+    return { id: createId("card"), type: "card", displayTitle: plainTitle(node.text ?? "").slice(0, 80) || "Canvas card", ...common, facesEnabled: metadata?.facesEnabled ?? false, createdAt: now, origin: { canvasPath, canvasNodeId: node.id }, canvasPlacements: [], content: node.text ?? "" };
   }
 
   private linkFallback(url: string): { title: string; siteName: string; description: string; thumbnailUrl: string } {
@@ -370,7 +371,7 @@ export class CanvasAdapter {
     const snapshot = serializeGroup(nodes, edges);
     snapshot.nodeBacks = Object.fromEntries(nodes.map((node) => [node.id, this.getMetadata(canvasPath, node.id)?.backContent ?? ""]).filter(([, back]) => Boolean(back)));
     snapshot.nodeMetadata = Object.fromEntries(nodes.map((node) => [node.id, this.getMetadata(canvasPath, node.id)]).filter((entry): entry is [string, PaletteMetadata] => Boolean(entry[1])).map(([id, value]) => [id, { ...value, tags: [...value.tags] }]));
-    const title = nodes.find((node) => node.type === "group")?.label ?? nodes.find((node) => node.text)?.text?.split(/\r?\n/, 1)[0] ?? "Canvas group";
+    const title = nodes.find((node) => node.type === "group")?.label ?? (plainTitle(nodes.find((node) => node.text)?.text ?? "") || "Canvas group");
     return { id: createId("group"), type: "group", displayTitle: cutFromCanvas ? "잘라낸 묶음" : title.slice(0, 80), tags: metadata?.tags ?? [], label: metadata?.label ?? "", labelColor: metadata?.labelColor ?? "", caption: metadata?.caption ?? "", captionFontSize: metadata?.captionFontSize ?? 11, backContent: "", facesEnabled: false, createdAt: now, modifiedAt: metadata?.modifiedAt ?? now, origin: cutFromCanvas ? {} : { canvasPath, canvasNodeId: nodeId }, canvasPlacements: [], group: snapshot, cutFromCanvas };
   }
 
