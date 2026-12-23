@@ -91,8 +91,24 @@ export class CanvasAdapter {
     if (addHistory) node.canvas.requestSave?.();
   }
 
+  /** A card deleted and brought back by undo is a new object under the same id, so the one on the Canvas now is what counts. */
+  private liveNode(node: CanvasNodeLike): CanvasNodeLike | null {
+    return (node.canvas as unknown as { nodes: Map<string, CanvasNodeLike> }).nodes.get(node.id) ?? null;
+  }
+
+  isDeleted(node: CanvasNodeLike): boolean { return this.liveNode(node) === null; }
+
+  createTextCopy(node: CanvasNodeLike, text: string): void {
+    const { x, y, width, height } = node.getData();
+    const canvas = node.canvas as unknown as { createTextNode(options: unknown): unknown; requestSave(): void };
+    canvas.createTextNode({ pos: { x, y }, size: { width, height }, text, focus: false });
+    canvas.requestSave();
+  }
+
   updateTextNode(node: CanvasNodeLike, text: string): void {
-    if (node.getData().type !== "text") throw new Error("선택한 Canvas 노드는 텍스트 카드가 아닙니다.");
-    this.updateNode(node, { text });
+    const live = this.liveNode(node);
+    if (!live) throw new Error("카드가 캔버스에서 삭제되었습니다.");
+    if (live.getData().type !== "text") throw new Error("선택한 Canvas 노드는 텍스트 카드가 아닙니다.");
+    this.updateNode(live, { text });
   }
 }

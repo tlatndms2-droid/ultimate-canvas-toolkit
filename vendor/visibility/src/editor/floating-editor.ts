@@ -2,6 +2,7 @@ import {App,Notice,setIcon,WorkspaceLeaf} from 'obsidian';
 import type {CanvasVisibilitySettings,EditableNodeTarget} from '../types';
 import {CanvasAdapter} from '../canvas/canvas-adapter';
 import {NativeMarkdownEditor} from './native-markdown-editor';
+import {askDeletedCard} from './deleted-card-modal';
 import {fitBounds,resizable} from '../../../../src/resize';
 import {editorLayers} from '../../../../src/editor-layers';
 const MIN_WIDTH=360,MIN_HEIGHT=320;
@@ -57,10 +58,13 @@ export class FloatingEditor {
  async flush(){
   this.host.ownerDocument.defaultView!.clearTimeout(this.timer);
   const text=this.editor?.getText()??this.lastText;
-  this.queue=this.queue.catch(()=>{}).then(async()=>{if(text===this.lastText)return;try{if(this.target.kind==='file')await this.editor?.saveFile();else this.adapter.updateTextNode(this.target.node,text);this.lastText=text;this.status.setText('자동 저장됨');}catch(e){this.status.setText('저장 실패 · 내용을 유지합니다');new Notice('UCT: 내용을 저장하지 못했습니다. 편집기를 유지합니다.');throw e;}});
+  this.queue=this.queue.catch(()=>{}).then(async()=>{if(text===this.lastText)return;try{if(this.target.kind==='file')await this.editor?.saveFile();else this.adapter.updateTextNode(this.target.node,text);this.lastText=text;this.status.setText('자동 저장됨');}catch(e){if(this.cardDeleted()){this.status.setText('카드가 삭제됨 · 닫을 때 새 카드로 저장할 수 있습니다');throw e;}this.status.setText('저장 실패 · 내용을 유지합니다');new Notice('UCT: 내용을 저장하지 못했습니다. 편집기를 유지합니다.');throw e;}});
   await this.queue;
  }
- async close(save=true){if(this.closed||this.closing)return;this.closing=true;try{if(save)await this.flush();}catch{this.closing=false;return;}
+ private cardDeleted(){return this.target.kind==='text'&&this.adapter.isDeleted(this.target.node);}
+ /** Returns whether the editor may close. */
+ private async settleDeletedCard(){const choice=await askDeletedCard(this.app);if(choice==='copy')this.adapter.createTextCopy(this.target.node,this.editor?.getText()??this.lastText);return choice!=='keep-editing';}
+ async close(save=true){if(this.closed||this.closing)return;this.closing=true;try{if(save)await this.flush();}catch{if(!this.cardDeleted()||!await this.settleDeletedCard()){this.closing=false;return;}}
   this.closed=true;this.observer?.disconnect();this.unresize?.();this.abort.abort();
   const wasActive=this.panelEl.contains(this.panelEl.ownerDocument.activeElement)||this.app.workspace.getMostRecentLeaf()?.view===this.editor?.getView();this.editor?.detach();this.editor=null;this.overlayEl.remove();this.onClosed();
   if(wasActive&&this.returnLeaf?.containerEl.isConnected){this.app.workspace.setActiveLeaf(this.returnLeaf,{focus:true});this.target.node.canvas.wrapperEl?.focus();this.panelEl.ownerDocument.defaultView!.requestAnimationFrame(()=>{if(this.panelEl.ownerDocument.activeElement===this.panelEl.ownerDocument.body)this.target.node.canvas.wrapperEl?.focus();});}
