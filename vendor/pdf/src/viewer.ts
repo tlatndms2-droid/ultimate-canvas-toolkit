@@ -1,9 +1,9 @@
-import { Keymap, Menu, Scope, setIcon, TFile } from "obsidian";
+import { Keymap, loadPdfJs, Menu, Scope, setIcon, TFile } from "obsidian";
 import { clampPage, fitScale, isContinuous, isSpread, Layout, layouts, pageRows, ViewState } from "./model";
 import { PdfPool } from "./pdf-pool";
 
 type Size = { width: number; height: number };
-interface Slot { page: number; el: HTMLDivElement; canvas?: HTMLCanvasElement; task?: any; scale: number; pending: boolean }
+interface Slot { page: number; el: HTMLDivElement; canvas?: HTMLCanvasElement; text?: HTMLElement; task?: any; scale: number; pending: boolean }
 export interface ViewerOptions {
   popup: boolean;
   state: ViewState;
@@ -308,11 +308,23 @@ export class PdfViewer {
       if(!current&&y+h>top+24)current=s;
       const nearby=y+h>=top-200&&y<=bottom+200;
       if(nearby && !s.canvas && !s.pending && this.jobs<2)void this.renderPage(s);
-      else if(!nearby&&s.canvas){s.task?.cancel();s.canvas.width=0;s.canvas.height=0;s.canvas.remove();s.canvas=undefined;s.el.classList.remove("cpv-page-ready");}
+      else if(!nearby&&s.canvas){s.task?.cancel();s.canvas.width=0;s.canvas.height=0;s.canvas.remove();s.canvas=undefined;s.text?.remove();s.text=undefined;s.el.classList.remove("cpv-page-ready");}
     }
     const sameSpread=current && isSpread(this.state.layout) && Math.floor((current.page-1)/2)===Math.floor((this.state.page-1)/2);
     if(!this.navigating&&isContinuous(this.state.layout)&&current&&current.page!==this.state.page&&!sameSpread){
       this.state.page=current.page;this.changed();
+    }
+  }
+  /** Invisible text over the picture of the page, so it can be selected, copied and read aloud. Obsidian ships the styles for `.textLayer`. */
+  private async addTextLayer(slot:Slot,page:any) {
+    const layer=slot.el.createDiv({cls:"textLayer"});slot.text=layer;
+    for(const name of ["--scale-factor","--total-scale-factor"])layer.style.setProperty(name,String(slot.scale));
+    try {
+      const {TextLayer}=await loadPdfJs();
+      await new TextLayer({textContentSource:page.streamTextContent(),container:layer,viewport:page.getViewport({scale:slot.scale})}).render();
+    } catch(e) {
+      // The page itself is already drawn; only text selection is missing.
+      layer.remove();if(slot.el.isConnected)console.warn("Canvas PDF Viewcard: text layer failed",e);
     }
   }
   private async renderPage(slot:Slot) {
@@ -336,7 +348,10 @@ export class PdfViewer {
       canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
       slot.task=page.render({canvasContext:canvas.getContext("2d"),viewport,background:"rgb(255,255,255)"});
       await slot.task.promise;
-      if(!this.disposed&&slot.el.isConnected&&slot.canvas===canvas)slot.el.classList.add("cpv-page-ready");
+      if(!this.disposed&&slot.el.isConnected&&slot.canvas===canvas){
+        slot.el.classList.add("cpv-page-ready");
+        if(this.options.popup)await this.addTextLayer(slot,page);
+      }
     } catch(e) {
       if((e as Error)?.name!=="RenderingCancelledException"&&!this.disposed&&slot.el.isConnected){
         slot.el.createDiv({cls:"cpv-page-error",text:"페이지 표시 실패"});
