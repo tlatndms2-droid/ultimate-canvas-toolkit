@@ -35,6 +35,17 @@ class PortalNameModal extends Modal {
   onClose() { this.contentEl.empty(); }
 }
 
+class RecoveryConfirmModal extends Modal {
+  constructor(app,target,createdAt,done){super(app);Object.assign(this,{target,createdAt,done});}
+  onOpen(){
+    this.titleEl.setText('이 Canvas를 복원할까요?');
+    this.contentEl.createEl('p',{text:`「${this.target}」의 포탈 내용을 ${new Date(this.createdAt).toLocaleString()} 백업으로 바꿉니다. 그 뒤에 포탈 안에서 고친 내용은 Canvas에서 사라집니다.`});
+    this.contentEl.createEl('p',{text:'지금 상태는 복원 직전에 안전 사본으로 남깁니다. 위치는 포탈 설정의 안전 사본에서 열 수 있습니다.'});
+    new Setting(this.contentEl).addButton(b=>b.setButtonText('취소').onClick(()=>this.close())).addButton(b=>b.setButtonText('복원').setWarning().onClick(()=>{this.close();this.done();}));
+  }
+  onClose(){this.contentEl.empty();}
+}
+
 class RecoveryModal extends Modal {
   constructor(plugin,payload){super(plugin.app);this.plugin=plugin;this.payload=payload;}
   onOpen(){
@@ -46,7 +57,7 @@ class RecoveryModal extends Modal {
       let target=this.app.vault.getAbstractFileByPath(r.source)?r.source:'';
       const row=new Setting(this.contentEl).setName(r.source).setDesc(`포탈 ${Object.keys(r.portals).length}개 · ${target?'기존 입장 카드는 현재 위치 유지':'원래 Canvas 없음: 복원할 기존 Canvas를 선택하세요'}`);
       if(!target)row.addDropdown(d=>{d.addOption('','복원할 Canvas 선택');for(const f of candidates)d.addOption(f.path,f.path);d.onChange(value=>target=value);});
-      row.addButton(b=>b.setButtonText('이 Canvas 복원').setWarning().onClick(async()=>{if(!target){new Notice('복원할 기존 Canvas를 선택하세요.');return;}b.setDisabled(true);try{this.close();await this.plugin.beginRecovery(r,target);}catch(e){new Notice(e.message);b.setDisabled(false);}}));
+      row.addButton(b=>b.setButtonText('이 Canvas 복원').setWarning().onClick(()=>{if(!target){new Notice('복원할 기존 Canvas를 선택하세요.');return;}new RecoveryConfirmModal(this.app,target,this.payload.createdAt,()=>{this.close();void this.plugin.beginRecovery(r,target).catch(e=>new Notice(e.message));}).open();}));
     }
   }
   onClose(){this.contentEl.empty();}
@@ -241,6 +252,8 @@ module.exports = class CanvasPortal extends Plugin {
         this.flushEditors(s);this.capture(s);if(JSON.stringify(s.root)!==JSON.stringify(current))throw Error('미리보기 중 Canvas가 변경되었습니다. 다시 복원해 주세요.');
         const root=M.clone(draft.root);for(const n of draft.missing){const entry=root.nodes.find(x=>x.id===n.id);entry.x+=offset.x;entry.y+=offset.y;}
         M.validate(root);const text=JSON.stringify(root,null,'\t');s.v.requestSave?.cancel?.();
+        // Restoring replaces the portals and clears their history; without this copy there is no way back.
+        await this.safety.store.preserve(target,baseline);
         await B.atomicRestore(this.app.vault.adapter.basePath,target,baseline,text);
         s.root=root;s.current=null;s.histories.clear();s.archives.clear();this.show(s,root);this.decorate(s);await s.v.save();
         this.cancelPreview(s);new Notice('포탈을 백업 상태로 복원했습니다.');
