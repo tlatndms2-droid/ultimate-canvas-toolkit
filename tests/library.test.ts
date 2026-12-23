@@ -48,3 +48,9 @@ test('items dragged by hand keep that order, and new items stay on top',async()=
  assert.equal(reorderItems(data,['y','z','x'],['y'],'y','after'),false,'dropping on itself changes nothing');
  data.items.n={id:'n',displayTitle:'n',folderId:null,origin:{},createdAt:9,modifiedAt:9};assert.deepEqual(sorted(),['n','y','z','x']);
 });
+test('deleting a folder can be taken back, except for contents moved elsewhere since',()=>{
+  const d=emptyLibrary();d.folders.push({id:'a',name:'a',parentId:null},{id:'b',name:'b',parentId:'a'},{id:'c',name:'c',parentId:null});
+  d.items.x=item('x','a');d.items.y=item('y','a');const before=structuredClone(d);
+  const undo=deleteFolder(d,'a');assert.equal(d.items.x.folderId,'unclassified');undo();assert.deepEqual(d,before);
+  const again=deleteFolder(d,'a');d.items.y.folderId='c';again();assert.equal(d.items.x.folderId,'a');assert.equal(d.items.y.folderId,'c');
+});

@@ -1,6 +1,7 @@
 import {MarkdownView,Notice,Setting,TFile} from 'obsidian';
 import {execFile} from 'node:child_process';
 import type UctPlugin from './main';
+import {undoNotice} from './undo-notice';
 import {characterCount,mapRegion,type CompositionSettings,type WritingTemplate} from './composition-model';
 import cream from '../assets/composition/cream.png';
 import amber from '../assets/composition/amber.png';
@@ -139,7 +140,16 @@ export class CompositionMode {
    const end=()=>{region.removeEventListener('pointermove',move);region.removeEventListener('pointerup',end);region.removeEventListener('pointercancel',end);void this.save();};region.addEventListener('pointermove',move);region.addEventListener('pointerup',end);region.addEventListener('pointercancel',end);
   };
   new Setting(host).setClass('uct-add-background').setName('사용자 배경 추가').setDesc('사진을 Vault의 UCT 전용 폴더로 복사합니다. 원본 사진은 유지합니다.').addButton(b=>b.setButtonText('이미지 선택').onClick(()=>{const input=host.createEl('input',{attr:{type:'file',accept:'image/png,image/jpeg,image/webp'}});input.hidden=true;input.onchange=async()=>{try{const f=input.files?.[0];if(!f)return;const dir='.uct/composition-backgrounds';await this.root.app.vault.adapter.mkdir(dir).catch(()=>{});const id=crypto.randomUUID(),ext=f.name.split('.').pop()?.toLowerCase()??'png',asset=dir+'/'+id+'.'+ext;await this.root.app.vault.adapter.writeBinary(asset,await f.arrayBuffer());this.settings.templates.push({...structuredClone(defaultTemplates[0]),id,name:f.name,asset,custom:true,region:{x:.15,y:.15,width:.7,height:.7}});this.settings.selected=id;await this.save();render();}catch{new Notice('배경 이미지를 추가하지 못했습니다.');}finally{input.remove();}};input.click();}));
-  if(t.custom)new Setting(host).setName('이 사용자 템플릿 삭제').setDesc('UCT 이미지 사본과 이 템플릿 설정만 삭제합니다. 원본 사진·문서는 유지합니다.').addButton(b=>b.setWarning().setButtonText('템플릿 삭제').onClick(async()=>{if(t.asset.startsWith('.uct/composition-backgrounds/')&&!t.asset.includes('..'))await this.root.app.vault.adapter.remove(t.asset);this.settings.templates=this.settings.templates.filter(x=>x.id!==t.id);this.settings.selected='cream';await this.save();render();}));
+  if(t.custom)new Setting(host).setName('이 사용자 템플릿 삭제').setDesc('UCT 이미지 사본과 이 템플릿 설정만 삭제합니다. 원본 사진·문서는 유지합니다.').addButton(b=>b.setWarning().setButtonText('템플릿 삭제').onClick(()=>void this.deleteTemplate(t,()=>{if(host.isConnected)render();})));
+ }
+ private async deleteTemplate(t:WritingTemplate,redraw:()=>void){
+  const adapter=this.root.app.vault.adapter,owned=t.asset.startsWith('.uct/composition-backgrounds/')&&!t.asset.includes('..');
+  try{
+   const image=owned&&await adapter.exists(t.asset)?await adapter.readBinary(t.asset):null,index=this.settings.templates.indexOf(t);
+   if(image)await adapter.remove(t.asset);
+   this.settings.templates=this.settings.templates.filter(x=>x.id!==t.id);this.settings.selected='cream';await this.save();redraw();
+   undoNotice(`템플릿 “${t.name}”을(를) 삭제했습니다.`,()=>void (async()=>{if(image)await adapter.writeBinary(t.asset,image);this.settings.templates.splice(index,0,t);this.settings.selected=t.id;await this.save();redraw();})().catch(error=>{console.error('UCT template restore',error);new Notice('템플릿을 되돌리지 못했습니다.');}));
+  }catch(error){console.error('UCT template delete',error);new Notice('템플릿을 삭제하지 못했습니다.');}
  }
 }
 

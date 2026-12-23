@@ -50,7 +50,21 @@ export function validateLibrary(value:any):asserts value is LibraryData {
   for(const f of value.folders){if(typeof f.id!=='string'||typeof f.name!=='string'||(f.parentId!==null&&!folderIds.has(f.parentId)))throw Error('폴더 경로가 올바르지 않습니다.');const seen=new Set([f.id]);let p=f.parentId;while(p){if(seen.has(p))throw Error('폴더 순환 참조입니다.');seen.add(p);p=value.folders.find((x:any)=>x.id===p)?.parentId;}}
   for(const [id,item] of Object.entries(value.items) as [string,StoredItem][]){if(id!==item.id||typeof item.displayTitle!=='string'||(item.folderId!==null&&!folderIds.has(item.folderId)))throw Error('보관 항목이 올바르지 않습니다.');}
 }
-export function deleteFolder(data:LibraryData,id:string){if(id==='unclassified')throw Error('미분류 폴더는 삭제할 수 없습니다.');if(!data.folders.some(f=>f.id===id))return;for(const f of data.folders)if(f.parentId===id)f.parentId='unclassified';for(const item of Object.values(data.items))if(item.folderId===id)item.folderId='unclassified';data.folders=data.folders.filter(f=>f.id!==id);}
+/** Moves the contents to 미분류 and returns a way back. Contents moved elsewhere since then stay where they were put. */
+export function deleteFolder(data:LibraryData,id:string):()=>void{
+  if(id==='unclassified')throw Error('미분류 폴더는 삭제할 수 없습니다.');
+  const index=data.folders.findIndex(f=>f.id===id),folder=data.folders[index];if(!folder)return ()=>{};
+  const children=data.folders.filter(f=>f.parentId===id),items=Object.values(data.items).filter(item=>item.folderId===id);
+  for(const child of children)child.parentId='unclassified';for(const item of items)item.folderId='unclassified';
+  data.folders=data.folders.filter(f=>f.id!==id);
+  return ()=>{
+    if(data.folders.some(f=>f.id===id))return;
+    if(folder.parentId!==null&&!data.folders.some(f=>f.id===folder.parentId))folder.parentId='unclassified';
+    data.folders.splice(index,0,folder);
+    for(const child of children)if(child.parentId==='unclassified')child.parentId=id;
+    for(const item of items)if(item.folderId==='unclassified')item.folderId=id;
+  };
+}
 /** Text collected from a note is a copy: the note is only where it came from, not the file it stands for. */
 export function hasOwnText(item:StoredItem):boolean{return item.type==='card'&&typeof item.content==='string'&&!!item.content.trim();}
 /** The path of an original that is not in the Vault right now. It may have been renamed or synced late while Obsidian was closed, so the item is kept and only marked. */
