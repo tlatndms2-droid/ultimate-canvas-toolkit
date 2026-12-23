@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import {transformSync} from 'esbuild';
 import {join} from 'node:path';
 import {PlacementPreparation} from '../src/placement-preparation.ts';
+import {layoutItems} from '../src/item-groups.ts';
 
 function load(file:string,imports:any={},globals:any={}){const module={exports:{} as any};vm.runInNewContext(transformSync(readFileSync(file,'utf8'),{loader:'ts',format:'cjs'}).code,{module,exports:module.exports,require:(id:string)=>imports[id]??(id==='./placement-preparation'?{PlacementPreparation}:id==='obsidian'?{Plugin:class{},PluginSettingTab:class{}}:{}),console,document:{},...globals});return module.exports;}
 function fixture(){let refreshes=0,fail=false;const writes:string[]=[];const Plugin=load('src/main.ts',{'node:path':{join},'./json-write':{queueJsonWrite:async(_q:any,_k:any,_t:any,raw:string)=>{writes.push(raw);if(fail)throw Error('disk failed');}}}).default,p=Object.create(Plugin.prototype);p.queues=new Map();p.app={vault:{adapter:{getBasePath:()=>'/vault'}}};p.manifest={dir:'plugin'};p.modules={};p.library={items:{a:{id:'a',content:'old'}},folders:[],ui:{open:true}};p.mini={refresh(){refreshes++;}};return {p,writes,refreshes:()=>refreshes,fail:(v:boolean)=>fail=v};}
@@ -61,10 +62,10 @@ test('verified row removal does not serialize surviving content before removing 
 });
 
 test('placement preserves a scrolled list without forcing a redundant top-of-list layout',()=>{
- for(const offset of [0,42]){const Mini=load('src/mini.ts',{'./library':{folderCounts:()=>new Map()},'./item-kind':{itemKind:()=>({label:'카드'})}},{window:{clearTimeout(){}}}).UctMini,m=Object.create(Mini.prototype);const writes:number[]=[];const area={get scrollTop(){return offset;},set scrollTop(v:number){writes.push(v);}};
+ for(const offset of [0,42]){const Mini=load('src/mini.ts',{'./item-groups':{layoutItems},'./library':{folderCounts:()=>new Map()},'./item-kind':{itemKind:()=>({label:'카드'})}},{window:{clearTimeout(){}}}).UctMini,m=Object.create(Mini.prototype);const writes:number[]=[];const area={get scrollTop(){return offset;},set scrollTop(v:number){writes.push(v);}};
  m.root={library:{items:{},folders:[],ui:{open:true}},palette:{},placement:{active:true}};const card={dataset:{id:'removed'},querySelector:()=>null,contains:()=>false,remove(){}};m.panel={querySelectorAll:(s:string)=>s==='.uct-item'?[card]:[],querySelector:(s:string)=>s==='.uct-item-area'?{...area,createDiv(){}}:s==='.uct-empty'?{}:null};
  // Preserve the real descriptor rather than copying its current value.
- const host={createDiv(){}};Object.defineProperty(host,'scrollTop',{get:()=>offset,set:(v:number)=>writes.push(v)});m.panel.querySelector=(s:string)=>s==='.uct-item-area'?host:s==='.uct-empty'?{}:null;
+ const host={createDiv(){},querySelector:()=>null,querySelectorAll:()=>[]};Object.defineProperty(host,'scrollTop',{get:()=>offset,set:(v:number)=>writes.push(v)});m.panel.querySelector=(s:string)=>s==='.uct-item-area'?host:s==='.uct-empty'?{}:null;
  m.previewHosts=new Map();m.list=()=>[];m.selected=[];m.focus=null;m.anchor=null;m.refreshPlacementState();assert.deepEqual(writes,offset===0?[]:[42]);}
 });
 test('a drop interrupted by the update is recovered although its item moved from 미분류 to Inbox',()=>{

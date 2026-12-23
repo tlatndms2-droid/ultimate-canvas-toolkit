@@ -10,6 +10,7 @@ import {openSourceRelink} from './source-relink';
 import {undoNotice} from './undo-notice';
 import {editNameInPlace} from './name-input';
 import {openFolderLook,paintFolderIcon} from './folder-look';
+import {GROUP_MODES,layoutItems,type GroupMode,type ItemGroup,type ItemLayout} from './item-groups';
 import {beginMiniPointerDrag} from './mini-pointer-drag';
 import {ThumbnailCache,thumbnailCacheDirectory} from './thumbnail-cache';
 const {PreviewService}=require('../vendor/palette/src/preview/preview-service');
@@ -35,8 +36,8 @@ export class UctMini {
   private setSearchQuery(query:string){
     const current=this.renderIsCurrent();this.query=query;const area=this.panel?.querySelector<HTMLElement>('.uct-item-area');
     if(!current||!area){this.render();return;}
-    const visible=this.list(),ids=new Set(visible.map(item=>item.id)),cards=[...area.querySelectorAll<HTMLElement>(':scope > .uct-item')],present=new Set(cards.map(card=>card.dataset.id));
-    if(visible.some(item=>!present.has(item.id))){this.drawItems();this.syncDetail();this.renderedShell=this.renderShell();return;}
+    const visible=this.list(),layout=this.layout(visible),shown=this.shownItems(layout),ids=new Set(shown.map(item=>item.id)),cards=[...area.querySelectorAll<HTMLElement>(':scope > .uct-item')],present=new Set(cards.map(card=>card.dataset.id));
+    if(shown.some(item=>!present.has(item.id))||!this.syncSections(layout)){this.drawItems();this.syncDetail();this.renderedShell=this.renderShell();return;}
     if(this.keepVisibleSelection(ids))this.updateSelection();
     for(const card of cards){card.style.display=ids.has(card.dataset.id??'')?'':'none';let path=card.querySelector<HTMLElement>('.uct-search-path');const item=this.root.library.items[card.dataset.id??''];if(this.global&&query&&item&&!path)path=card.querySelector<HTMLElement>('.uct-item-text')?.createDiv({text:this.path(item.folderId),cls:'uct-muted uct-search-path'})??null;if(path)path.style.display=this.global&&query?'':'none';}
     this.panel?.querySelector<HTMLElement>('.uct-item-total')?.setText(`${visible.length}개 자료`);const empty=area.querySelector<HTMLElement>('.uct-empty');if(visible.length)empty?.remove();else{const text=query?'검색 결과가 없습니다.':'Canvas에서 자료를 모으거나 다른 목록을 선택하세요.';if(empty)empty.setText(text);else area.createDiv({text,cls:'uct-empty'});}
@@ -90,6 +91,7 @@ export class UctMini {
   private showFolderName(folder:LibraryFolder){
     const row=this.folderRow(folder.id);row?.querySelector<HTMLElement>('.uct-folder-name')?.setText(folder.name);if(row){row.title=folder.name;row.setAttribute('aria-label',folder.name);}
     this.drawHeading();this.syncDetail();
+    for(const title of this.panel!.querySelectorAll<HTMLElement>('[data-folder-title]'))if(title.dataset.folderTitle===folder.id)title.setText(folder.name);
     for(const card of this.panel!.querySelectorAll<HTMLElement>('.uct-item'))card.querySelector<HTMLElement>('.uct-search-path')?.setText(this.path(this.root.library.items[card.dataset.id??'']?.folderId??null));
   }
   /** The same item can be on a card, in the details and in the preview window; all of them take the new name without redrawing the picture. */
@@ -162,7 +164,10 @@ export class UctMini {
     const counts=folderCounts(lib),kinds=new Map<string,number>();let collect=0;
     for(const item of Object.values(lib.items)){const kind=this.kind(item);kinds.set(kind,(kinds.get(kind)??0)+1);if(item.folderId===null)collect++;}
     for(const row of this.panel.querySelectorAll<HTMLElement>('.uct-folder')){const view=row.dataset.view??'';row.querySelector<HTMLElement>('.uct-count')?.setText(String(view==='collect'?collect:view.startsWith('type:')?kinds.get(view.slice(5))??0:counts.get(view)??0));}
-    if(!visible.length&&!this.panel.querySelector('.uct-empty'))this.panel.querySelector<HTMLElement>('.uct-item-area')?.createDiv({text:this.query?'검색 결과가 없습니다.':'Canvas에서 자료를 모으거나 다른 목록을 선택하세요.',cls:'uct-empty'});
+    if(area){
+      const layout=this.layout(visible);this.syncSections(layout);
+      if(!visible.length&&!layout.tiles.length&&!layout.groups.some(group=>group.key)&&!area.querySelector('.uct-empty'))area.createDiv({text:this.emptyText(),cls:'uct-empty'});
+    }
     // A list already at its top stays there after removal. Setting scrollTop=0
     // again forces a whole-window layout before persistence can even start.
     if(area&&scroll!==undefined&&scroll!==0)area.scrollTop=scroll;
@@ -179,6 +184,15 @@ export class UctMini {
   private missing(item:StoredItem){return missingSource(item,path=>!!this.root.app.vault.getAbstractFileByPath(path));}
   kind(item:StoredItem):string{return itemKind(item).label;}
   private list(){const subtree=folderSubtree(this.root.library,this.view);const items=Object.values(this.root.library.items).filter(item=>(this.global&&!!this.query||this.view.startsWith('type:')?this.view.startsWith('type:')&&!this.global?this.kind(item)===this.view.slice(5):true:this.view==='collect'?item.folderId===null:item.folderId!==null&&subtree.has(item.folderId))).filter(item=>!this.query||[item.displayTitle,item.label,item.caption,item.content,this.path(item.folderId),bundleText(item)].some(v=>String(v??'').toLocaleLowerCase().includes(this.query.toLocaleLowerCase())));const sort=this.root.library.ui.sort;return items.sort((a,b)=>sort==='manual'?compareManualOrder(a,b):sort==='title-asc'?itemTitle(a).localeCompare(itemTitle(b)):sort==='title-desc'?itemTitle(b).localeCompare(itemTitle(a)):sort==='modified-asc'?a.modifiedAt-b.modifiedAt:b.modifiedAt-a.modifiedAt);}
+  private layout(items=this.list()):ItemLayout{
+    const searching=!!this.query;
+    return layoutItems(this.root.library,items,{view:this.view,mode:this.root.library.ui.group??'folder',searching,everywhere:this.global&&searching,kinds:KINDS,kindOf:item=>this.kind(item)});
+  }
+  /** Closed groups of this session, per view: the same format can be closed in one folder and open in another. */
+  private closedSections=new Set<string>();
+  private isClosed(group:ItemGroup){return !!group.key&&!!this.closedSections?.has(this.view+'/'+group.key);}
+  /** The items that have a card on the screen, in screen order. */
+  private shownItems(layout=this.layout()){return layout.groups.filter(group=>!this.isClosed(group)).flatMap(group=>group.items);}
   private menuOpen=false;
   /** Obsidian closes the menu before the same Esc reaches the panel, so the open state is held until that key event is over. */
   private showMenu(menu:Menu,event:MouseEvent){this.menuOpen=true;menu.onHide(()=>window.setTimeout(()=>{this.menuOpen=false;},0));menu.showAtMouseEvent(event);}
@@ -196,7 +210,7 @@ export class UctMini {
     this.storageDivider(sidebar);const main=body.createDiv({cls:'uct-main'});
     const search=this.buildToolbar(main);this.buildSubbar(main);
     const area=main.createDiv({cls:'uct-item-area'}),generation=this.generation;
-    area.oncontextmenu=e=>{if((e.target as HTMLElement).closest('.uct-item'))return;const inside=this.root.library.folders.some(f=>f.id===this.view);this.newFolderMenu(e,inside?'여기에 새 폴더 만들기':'새 폴더 만들기',inside?this.view:null);};
+    area.oncontextmenu=e=>{if((e.target as HTMLElement).closest('.uct-item,.uct-tile,.uct-section'))return;const inside=this.root.library.folders.some(f=>f.id===this.view);this.newFolderMenu(e,inside?'여기에 새 폴더 만들기':'새 폴더 만들기',inside?this.view:null);};
     this.observer=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting){this.observer?.unobserve(entry.target);const host=entry.target as HTMLElement;const item=this.root.library.items[host.dataset.itemId??''];if(item)void this.preview(host,item,true,generation);}}, {root:area,rootMargin:'200px'});
     this.drawSidebar();this.drawHeading();this.drawItems();this.renderDetail();this.layoutPanels();
     panel.onkeydown=e=>{if((e.target as HTMLElement).closest('input,textarea,select'))return;if(e.key==='Escape'){e.stopPropagation();if(!this.menuOpen)this.close();}if(e.key==='Delete')this.deleteSelected();};
@@ -286,6 +300,7 @@ export class UctMini {
   }
   private buildSubbar(main:HTMLElement){
     const ui=this.root.library.ui,sub=main.createDiv({cls:'uct-subbar'});const sort=sub.createEl('select',{cls:'uct-sort',attr:{'aria-label':'자료 정렬'}});for(const [value,label]of [['manual','직접 정한 순서'],['modified-desc','수정일 최신순'],['modified-asc','수정일 오래된순'],['title-asc','이름 오름차순'],['title-desc','이름 내림차순']])sort.createEl('option',{value,text:label});sort.value=ui.sort;sort.onchange=()=>this.change(()=>{ui.sort=sort.value;},()=>this.drawItems());
+    const group=sub.createEl('select',{cls:'uct-group',attr:{'aria-label':'묶어 보기'}});for(const [value,label]of GROUP_MODES)group.createEl('option',{value,text:label});group.onchange=()=>this.change(()=>{ui.group=group.value as GroupMode;},()=>{this.drawItems();this.syncDetail();});
     sub.createSpan({cls:'uct-muted uct-item-total'});sub.createSpan({cls:'uct-selection-actions'});
   }
   private drawHeading(){
@@ -296,23 +311,72 @@ export class UctMini {
    * Only for changes made in Mini; content changed elsewhere goes through render(). */
   private drawItems(){
     const area=this.panel?.querySelector<HTMLElement>('.uct-item-area');if(!area)return;
-    const ui=this.root.library.ui,scroll=area.scrollTop,visible=this.list();this.keepVisibleSelection(new Set(visible.map(item=>item.id)));
+    const ui=this.root.library.ui,scroll=area.scrollTop,visible=this.list(),layout=this.layout(visible);this.keepVisibleSelection(new Set(this.shownItems(layout).map(item=>item.id)));
     const thumbs=new Map([...area.querySelectorAll<HTMLElement>('.uct-item>.uct-thumb')].map(thumb=>[thumb.dataset.itemId!,thumb]));
     area.empty();area.toggleClass('is-list',ui.mode==='list');area.toggleClass('is-grid',ui.mode!=='list');
-    if(!visible.length)area.createDiv({text:this.emptyText(),cls:'uct-empty'});
-    for(const item of visible){this.card(area,item,thumbs.get(item.id));thumbs.delete(item.id);}
+    if(!visible.length&&!layout.tiles.length&&!layout.groups.some(group=>group.key))area.createDiv({text:this.emptyText(),cls:'uct-empty'});
+    if(layout.tiles.length)this.drawTiles(area,layout.tiles);
+    for(const group of layout.groups){
+      if(group.key)this.sectionHeading(area,group);if(this.isClosed(group))continue;
+      if(group.key&&!group.items.length)this.emptySection(area,group);
+      for(const item of group.items){this.card(area,item,thumbs.get(item.id)).dataset.section=group.key;thumbs.delete(item.id);}
+    }
     for(const thumb of thumbs.values())this.releaseThumb(thumb);
     area.scrollTop=scroll;this.syncItemTotal(visible.length);this.syncSelection();
     const sort=this.panel!.querySelector<HTMLSelectElement>('.uct-sort');if(sort)sort.value=ui.sort;
+    const grouping=this.panel!.querySelector<HTMLSelectElement>('.uct-group');if(grouping)grouping.value=ui.group??'folder';
+  }
+  private sectionHeading(area:HTMLElement,group:ItemGroup){
+    const closed=this.isClosed(group),head=area.createDiv({cls:'uct-section'});head.dataset.section=group.key;
+    const toggle=this.button(head,'',()=>this.toggleSection(group),'uct-section-toggle');toggle.setAttribute('aria-expanded',String(!closed));
+    setIcon(toggle.createSpan({cls:'uct-section-arrow'}),closed?'chevron-right':'chevron-down');
+    const icon=toggle.createSpan({cls:'uct-section-icon'});if(group.folder)paintFolderIcon(icon,group.folder);else setIcon(icon,group.kind?kindIcons[group.kind]:'inbox');
+    const title=toggle.createSpan({cls:'uct-section-title',text:group.title});if(group.folder)title.dataset.folderTitle=group.folder.id;
+    toggle.createSpan({cls:'uct-muted uct-section-count',text:String(group.items.length)});
+    if(group.folder)this.button(head,'열기',()=>this.openView(group.folder!.id),'uct-section-open').setAttribute('aria-label',`“${group.folder.name}” 폴더 열기`);
+    return head;
+  }
+  private emptySection(area:HTMLElement,group:ItemGroup){const note=area.createDiv({cls:'uct-muted uct-section-empty',text:'비어 있는 폴더입니다.'});note.dataset.section=group.key;return note;}
+  private toggleSection(group:ItemGroup){
+    const key=this.view+'/'+group.key;if(!this.closedSections.delete(key))this.closedSections.add(key);
+    this.drawItems();this.syncDetail();this.sections().find(head=>head.dataset.section===group.key)?.querySelector<HTMLElement>('button')?.focus({preventScroll:true});
+  }
+  private sections(){return [...this.panel?.querySelectorAll<HTMLElement>('.uct-section')??[]];}
+  /** Corrects titles, counts and tiles after cards were hidden or removed in place. False when the groups on screen are not the ones needed. */
+  private syncSections(layout:ItemLayout):boolean{
+    const area=this.panel!.querySelector<HTMLElement>('.uct-item-area')!,heads=new Map(this.sections().map(head=>[head.dataset.section,head])),titled=layout.groups.filter(group=>group.key),tiles=[...area.querySelectorAll<HTMLElement>('.uct-tile')];
+    if(titled.some(group=>!heads.has(group.key))||heads.size&&!titled.length&&layout.groups[0]?.items.length||tiles.length!==layout.tiles.length)return false;
+    const groups=new Map(titled.map(group=>[group.key,group])),notes=new Map([...area.querySelectorAll<HTMLElement>('.uct-section-empty')].map(note=>[note.dataset.section,note]));
+    for(const [key,head]of heads){
+      const group=groups.get(key!);head.style.display=group?'':'none';if(group)head.querySelector<HTMLElement>('.uct-section-count')?.setText(String(group.items.length));
+      const empty=!!group&&!group.items.length&&!this.isClosed(group),note=notes.get(key);
+      if(note)note.style.display=empty?'':'none';else if(empty)head.after(this.emptySection(area,group));
+    }
+    const counts=tiles.length?folderCounts(this.root.library):null;for(const tile of tiles)tile.querySelector<HTMLElement>('.uct-tile-count')?.setText(`자료 ${counts!.get(tile.dataset.folder!)??0}개`);
+    return true;
+  }
+  private drawTiles(area:HTMLElement,folders:LibraryFolder[]){
+    const host=area.createDiv({cls:'uct-tiles'}),counts=folderCounts(this.root.library);
+    for(const folder of folders){
+      const tile=host.createDiv({cls:'uct-tile',attr:{role:'button',tabindex:'0','aria-label':folder.name}});tile.dataset.folder=folder.id;
+      paintFolderIcon(tile.createDiv({cls:'uct-tile-icon'}),folder);
+      const text=tile.createDiv({cls:'uct-item-text'});text.createEl('strong',{text:folder.name}).dataset.folderTitle=folder.id;text.createDiv({cls:'uct-muted uct-tile-count',text:`자료 ${counts.get(folder.id)??0}개`});
+      tile.ondblclick=()=>this.openView(folder.id);
+      tile.onkeydown=e=>{if(e.isComposing||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;if(e.key==='Enter'){e.preventDefault();this.openView(folder.id);}else if(e.key.startsWith('Arrow')){e.preventDefault();this.neighbourCard(tile,e.key)?.focus();}};
+    }
   }
   private emptyText(){return this.query?'검색 결과가 없습니다.':'Canvas에서 자료를 모으거나 다른 목록을 선택하세요.';}
   private syncItemTotal(count:number){this.panel?.querySelector<HTMLElement>('.uct-item-total')?.setText(`${count}개 자료`);}
   /** Stops what a preview is still loading or playing before its element goes away. */
   private closePreviewsIn(parent:HTMLElement){for(const [host,close]of this.previewHosts)if(parent.contains(host)){close();this.previewHosts.delete(host);}}
   private releaseThumb(thumb:HTMLElement){this.observer?.unobserve(thumb);this.closePreviewsIn(thumb);}
-  private reorder(moved:string[],target:string,side:'before'|'after'){const lib=this.root.library,shown=this.list().map(i=>i.id);if(moved.includes(target))return;this.change(()=>{if(reorderItems(lib,shown,moved,target,side))lib.ui.sort='manual';});}
+  private reorder(moved:string[],target:string,side:'before'|'after'){
+    const lib=this.root.library,shown=this.list().map(i=>i.id);if(moved.includes(target))return;
+    const group=new Set(this.layout().groups.find(g=>g.items.some(i=>i.id===target))?.items.map(i=>i.id));moved=moved.filter(id=>group.has(id));if(!moved.length)return;
+    this.change(()=>{if(reorderItems(lib,shown,moved,target,side))lib.ui.sort='manual';});}
   private card(area:HTMLElement,item:StoredItem,kept?:HTMLElement){
-    const ui=this.root.library.ui,card=area.createDiv({cls:'uct-item'+(this.selected.includes(item.id)?' is-selected':''),attr:{role:'button','aria-label':itemTitle(item),draggable:'true'}});card.dataset.id=item.id;card.tabIndex=0;if(kept){card.append(kept);kept.dataset.moves=String(Number(kept.dataset.moves??0)+1);}else{const thumb=card.createDiv({cls:'uct-thumb'});thumb.dataset.itemId=item.id;this.observer?.observe(thumb);}if(isCutBundle(item)){const badge=card.createDiv({cls:'uct-cut-badge',attr:{'aria-label':'잘라내기 묶음',title:'잘라내기 묶음'}});setIcon(badge,'scissors');}const text=card.createDiv({cls:'uct-item-text'});text.createEl('strong',{text:itemTitle(item)});const kind=text.createDiv({cls:'uct-muted uct-kind'});const glyph=kind.createSpan({cls:'uct-kind-icon'});setIcon(glyph,itemKind(item).icon);if(this.kind(item)==='링크 포탈')setIcon(glyph.createSpan({cls:'uct-portal-chain'}),'link');kind.createSpan({text:this.kind(item)+' · '+new Date(item.createdAt).toLocaleDateString()+(this.missing(item)?' · 원본 없음':'')});if(item.label)text.createSpan({text:item.label,cls:'uct-item-label'});if((this.global&&this.query)||(item.folderId!==null&&item.folderId!==this.view&&this.view!=='collect'&&!this.view.startsWith('type:')))text.createDiv({text:this.path(item.folderId),cls:'uct-muted uct-search-path'});card.onclick=(e:MouseEvent)=>{this.selected=selectionFromEvent(this.selected,item.id,e,this.list().map(i=>i.id),this.anchor);if(!e.shiftKey)this.anchor=item.id;this.focus=this.selected.includes(item.id)?item.id:this.selected.at(-1)??null;this.clickGuardUntil=Date.now()+350;this.updateSelection(true);};card.onkeydown=e=>this.cardKey(e,card,item);card.ondblclick=e=>{e.preventDefault();e.stopPropagation();this.clickGuardUntil=0;this.updateSelection();if((e.target as HTMLElement).closest('strong'))this.editItemName(item);else openItemPreview(this.root,item.id);};card.oncontextmenu=e=>{e.preventDefault();if(!this.selected.includes(item.id))this.selected=[item.id];const menu=new Menu();menu.addItem(i=>i.setTitle('라벨 · 캡션 편집').onClick(()=>new TagLabelModal(this.root.app,this.root.palette,this.selected).open()));menu.addItem(i=>i.setTitle('이름 변경').onClick(()=>this.editItemName(item)));if(item.type==='card'||item.type==='markdown')menu.addItem(i=>i.setTitle('편집').onClick(()=>this.root.palette.editorManager.openItem(item.id)));if(item.origin?.filePath)menu.addItem(i=>i.setTitle('원본 파일 열기').onClick(()=>this.root.palette.openOriginal(item)));if(item.type==='link'&&item.webLink?.url)menu.addItem(i=>i.setTitle('웹 링크 열기').onClick(()=>this.root.palette.openWebLink(item)));menu.addItem(i=>i.setTitle('삭제').onClick(()=>this.deleteSelected()));this.showMenu(menu,e);};card.onpointerdown=e=>{if(!e.shiftKey||e.button!==0)return;this.pointerDragCleanup?.();this.pointerDragCleanup=beginMiniPointerDrag(card,e,this.root.placement,this.selected.includes(item.id)?this.selected:[item.id]);};card.ondragstart=e=>{const dragged=this.selected.includes(item.id)?this.selected:[item.id];e.dataTransfer?.setData('application/x-uct-items',JSON.stringify(dragged));if(e.dataTransfer)e.dataTransfer.effectAllowed='copyMove';this.root.placement.start(dragged);this.draggingItems=dragged;for(const el of Array.from(area.querySelectorAll<HTMLElement>('.uct-item')))if(dragged.includes(el.dataset.id??''))el.addClass('is-dragging');};card.ondragend=()=>{this.draggingItems=[];area.querySelectorAll('.uct-item.is-dragging').forEach(el=>el.removeClass('is-dragging'));this.clearDropMarks();};const side=(e:DragEvent):'before'|'after'=>{const r=card.getBoundingClientRect();return (ui.mode==='list'?e.clientY-r.top<r.height/2:e.clientX-r.left<r.width/2)?'before':'after';};card.ondragover=e=>{if(!e.dataTransfer?.types.includes('application/x-uct-items'))return;this.clearDropMarks();if(this.draggingItems.includes(item.id))return;e.preventDefault();card.addClass('is-drop-'+side(e));};card.ondragleave=()=>card.removeClass('is-drop-before','is-drop-after');card.ondrop=e=>{card.removeClass('is-drop-before','is-drop-after');if(!e.dataTransfer?.types.includes('application/x-uct-items'))return;e.preventDefault();e.stopPropagation();try{const moved=JSON.parse(e.dataTransfer.getData('application/x-uct-items'));this.reorder(moved,item.id,side(e));}catch(error){console.error('UCT reorder',error);new Notice('자료 순서를 바꾸지 못했습니다.');}};
+    const ui=this.root.library.ui,card=area.createDiv({cls:'uct-item'+(this.selected.includes(item.id)?' is-selected':''),attr:{role:'button','aria-label':itemTitle(item),draggable:'true'}});card.dataset.id=item.id;card.tabIndex=0;if(kept){card.append(kept);kept.dataset.moves=String(Number(kept.dataset.moves??0)+1);}else{const thumb=card.createDiv({cls:'uct-thumb'});thumb.dataset.itemId=item.id;this.observer?.observe(thumb);}if(isCutBundle(item)){const badge=card.createDiv({cls:'uct-cut-badge',attr:{'aria-label':'잘라내기 묶음',title:'잘라내기 묶음'}});setIcon(badge,'scissors');}const caption=item.caption?.trim();if(caption){const badge=card.createDiv({cls:'uct-caption-badge',attr:{'aria-label':caption}});setIcon(badge,'type');card.addClass('has-caption');}const text=card.createDiv({cls:'uct-item-text'});text.createEl('strong',{text:itemTitle(item)});const kind=text.createDiv({cls:'uct-muted uct-kind'});const glyph=kind.createSpan({cls:'uct-kind-icon'});setIcon(glyph,itemKind(item).icon);if(this.kind(item)==='링크 포탈')setIcon(glyph.createSpan({cls:'uct-portal-chain'}),'link');kind.createSpan({text:this.kind(item)+' · '+new Date(item.createdAt).toLocaleDateString()+(this.missing(item)?' · 원본 없음':'')});if(item.label)text.createSpan({text:item.label,cls:'uct-item-label'});if((this.global&&this.query)||(item.folderId!==null&&item.folderId!==this.view&&this.view!=='collect'&&!this.view.startsWith('type:')))text.createDiv({text:this.path(item.folderId),cls:'uct-muted uct-search-path'});if(caption)card.createDiv({cls:'uct-item-caption',text:caption});card.onclick=(e:MouseEvent)=>{this.selected=selectionFromEvent(this.selected,item.id,e,this.shownItems().map(i=>i.id),this.anchor);if(!e.shiftKey)this.anchor=item.id;this.focus=this.selected.includes(item.id)?item.id:this.selected.at(-1)??null;this.clickGuardUntil=Date.now()+350;this.updateSelection(true);};card.onkeydown=e=>this.cardKey(e,card,item);card.ondblclick=e=>{e.preventDefault();e.stopPropagation();this.clickGuardUntil=0;this.updateSelection();if((e.target as HTMLElement).closest('strong'))this.editItemName(item);else openItemPreview(this.root,item.id);};card.oncontextmenu=e=>{e.preventDefault();if(!this.selected.includes(item.id))this.selected=[item.id];const menu=new Menu();menu.addItem(i=>i.setTitle('라벨 · 캡션 편집').onClick(()=>new TagLabelModal(this.root.app,this.root.palette,this.selected).open()));menu.addItem(i=>i.setTitle('이름 변경').onClick(()=>this.editItemName(item)));if(item.type==='card'||item.type==='markdown')menu.addItem(i=>i.setTitle('편집').onClick(()=>this.root.palette.editorManager.openItem(item.id)));if(item.origin?.filePath)menu.addItem(i=>i.setTitle('원본 파일 열기').onClick(()=>this.root.palette.openOriginal(item)));if(item.type==='link'&&item.webLink?.url)menu.addItem(i=>i.setTitle('웹 링크 열기').onClick(()=>this.root.palette.openWebLink(item)));menu.addItem(i=>i.setTitle('삭제').onClick(()=>this.deleteSelected()));this.showMenu(menu,e);};card.onpointerdown=e=>{if(!e.shiftKey||e.button!==0)return;this.pointerDragCleanup?.();this.pointerDragCleanup=beginMiniPointerDrag(card,e,this.root.placement,this.selected.includes(item.id)?this.selected:[item.id]);};card.ondragstart=e=>{const dragged=this.selected.includes(item.id)?this.selected:[item.id];e.dataTransfer?.setData('application/x-uct-items',JSON.stringify(dragged));if(e.dataTransfer)e.dataTransfer.effectAllowed='copyMove';this.root.placement.start(dragged);this.draggingItems=dragged;for(const el of Array.from(area.querySelectorAll<HTMLElement>('.uct-item')))if(dragged.includes(el.dataset.id??''))el.addClass('is-dragging');};card.ondragend=()=>{this.draggingItems=[];area.querySelectorAll('.uct-item.is-dragging').forEach(el=>el.removeClass('is-dragging'));this.clearDropMarks();};const side=(e:DragEvent):'before'|'after'=>{const r=card.getBoundingClientRect();return (ui.mode==='list'?e.clientY-r.top<r.height/2:e.clientX-r.left<r.width/2)?'before':'after';};card.ondragover=e=>{if(!e.dataTransfer?.types.includes('application/x-uct-items'))return;this.clearDropMarks();if(this.draggingItems.includes(item.id)||!this.draggingItems.some(id=>this.itemCard(id)?.dataset.section===card.dataset.section))return;e.preventDefault();card.addClass('is-drop-'+side(e));};card.ondragleave=()=>card.removeClass('is-drop-before','is-drop-after');card.ondrop=e=>{card.removeClass('is-drop-before','is-drop-after');if(!e.dataTransfer?.types.includes('application/x-uct-items'))return;e.preventDefault();e.stopPropagation();try{const moved=JSON.parse(e.dataTransfer.getData('application/x-uct-items'));this.reorder(moved,item.id,side(e));}catch(error){console.error('UCT reorder',error);new Notice('자료 순서를 바꾸지 못했습니다.');}};
+    return card;
   }
   /** Enter selects, and opens the large preview of the card that is already selected; Space adds or removes one card; arrows move. */
   private cardKey(e:KeyboardEvent,card:HTMLElement,item:StoredItem){
@@ -324,7 +388,7 @@ export class UctMini {
     else if(e.key.startsWith('Arrow')){e.preventDefault();this.neighbourCard(card,e.key)?.focus();}
   }
   private neighbourCard(card:HTMLElement,key:string):HTMLElement|undefined{
-    const cards=[...card.parentElement!.querySelectorAll<HTMLElement>(':scope > .uct-item')].filter(el=>el.offsetParent),at=cards.indexOf(card),step=key==='ArrowRight'||key==='ArrowDown'?1:-1;
+    const cards=[...card.closest('.uct-item-area')!.querySelectorAll<HTMLElement>('.uct-item,.uct-tile')].filter(el=>el.offsetParent),at=cards.indexOf(card),step=key==='ArrowRight'||key==='ArrowDown'?1:-1;
     if(key==='ArrowLeft'||key==='ArrowRight')return cards[at+step];
     // In the card view, up and down go to the closest card of the next row.
     const ordered=step>0?cards.slice(at+1):cards.slice(0,at).reverse(),row=ordered.find(el=>el.offsetTop!==card.offsetTop)?.offsetTop;
@@ -403,8 +467,8 @@ export class UctMini {
   private async preview(host:HTMLElement,item:StoredItem,compact:boolean,generation:number){
     let thumbnailKey:string|undefined;
     const valid=()=>generation===this.generation&&host.isConnected;
-    // A card just put in a new place has no final layout yet; freezing it then would keep a shrunken picture on disk.
-    const inPlace=()=>{const moves=host.dataset.moves;return ()=>valid()&&host.dataset.moves===moves;};
+    // A card just put in a new place, or a group not yet scaled to its card, has no final layout; freezing it then would keep a wrong picture on disk.
+    const inPlace=()=>{const moves=host.dataset.moves;return ()=>valid()&&host.dataset.moves===moves&&!host.querySelector('.cp-canvas-snapshot__stage:not([style*="scale("])');};
     const display=(data:string)=>{if(!valid())return;this.previewHosts.get(host)?.();this.previewHosts.delete(host);host.empty();host.createEl('img',{cls:'uct-cached-thumbnail',attr:{src:data,alt:itemTitle(item),draggable:'false'}});};
     if(compact){try{this.thumbnails??=new ThumbnailCache(thumbnailCacheDirectory(this.root.basePath,this.root.manifest.id),()=>this.root.placement.active);const box=host.getBoundingClientRect(),style=getComputedStyle(host),appearance=JSON.stringify([document.body.classList.contains('theme-dark'),style.fontFamily,style.fontSize,...['--font-text','--font-interface','--font-monospace','--text-normal','--background-primary','--background-secondary','--interactive-accent'].map(name=>style.getPropertyValue(name))]);thumbnailKey=this.thumbnails.key(item,this.root.app,hasOwnText(item)&&item.origin?.filePath?'own-text':'front',box.width,box.height,appearance);const image=await this.thumbnails.get(thumbnailKey);if(!valid())return;if(image){const decoded=new Image();decoded.src=image;try{await decoded.decode();if(valid())display(image);return;}catch{await this.thumbnails.invalidate(thumbnailKey);}}}catch{thumbnailKey=undefined;}}
     const component=new Component();component.load();const cleanup:(()=>void)[]=[];this.previewHosts.set(host,()=>{for(const fn of cleanup)fn();host.querySelectorAll<HTMLMediaElement>('video,audio').forEach(p=>{p.pause();p.removeAttribute('src');p.load();});component.unload();});

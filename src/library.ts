@@ -5,7 +5,7 @@ export interface LibraryFolder {id:string;name:string;parentId:string|null;icon?
 export function folderLook(folder:any):Pick<LibraryFolder,'icon'|'color'>{
   return {...(typeof folder?.icon==='string'&&/^[a-z0-9-]+$/.test(folder.icon)&&{icon:folder.icon}),...(typeof folder?.color==='string'&&/^#[0-9a-f]{6}$/i.test(folder.color)&&{color:folder.color})};
 }
-export interface LibraryData {version:1;migrated:boolean;items:Record<string,StoredItem>;folders:LibraryFolder[];ui:{storageWidth?:number;mainWidth?:number;mainX?:number;collapsedFolders?:string[];formatsCollapsed?:boolean;open:boolean;left:boolean;mode:'grid'|'list';sort:string;width:number;height:number;x:number|null;y:number|null};}
+export interface LibraryData {version:1;migrated:boolean;items:Record<string,StoredItem>;folders:LibraryFolder[];ui:{storageWidth?:number;mainWidth?:number;mainX?:number;collapsedFolders?:string[];formatsCollapsed?:boolean;open:boolean;left:boolean;mode:'grid'|'list';sort:string;group?:'folder'|'type'|'tile'|'none';width:number;height:number;x:number|null;y:number|null};}
 export const uid=()=>crypto.randomUUID().replaceAll('-','');
 export const emptyLibrary=():LibraryData=>({version:1,migrated:false,items:{},folders:[],ui:{open:false,left:true,mode:'grid',sort:'modified-desc',width:1060,height:660,x:null,y:null}});
 export function folderCounts(data:LibraryData):Map<string,number>{
