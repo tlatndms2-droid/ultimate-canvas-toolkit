@@ -86,7 +86,8 @@ PortalSettings.prototype.safetyCopies=function(){
   const store=this.plugin.safety?.store;if(!store)return;
   const about='포탈이 있는 Canvas를 저장할 때 자동으로 만듭니다. Canvas마다 최근 20벌까지 이 컴퓨터에만 둡니다.';
   const setting=new Setting(this.containerEl).setName('안전 사본').setDesc(`${about} 사용 용량을 확인하는 중…`).addButton(b=>b.setButtonText('폴더 열기').onClick(async()=>{const error=await require('electron').shell.openPath(store.base);if(error)new Notice('아직 안전 사본 폴더가 없거나 열 수 없습니다: '+error);}));
-  store.usage().then(({bytes,copies,canvases})=>setting.setDesc(`${about} 지금 Canvas ${canvases}개, 사본 ${copies}벌, ${(bytes/1048576).toFixed(1)}MB · ${store.base}`),e=>setting.setDesc(`${about} 용량을 확인하지 못했습니다: ${e.message} · ${store.base}`));
+  // Setting has a then method, so returning one from a promise callback makes the promise resolve it forever.
+  store.usage().then(({bytes,copies,canvases})=>{setting.setDesc(`${about} 지금 Canvas ${canvases}개, 사본 ${copies}벌, ${(bytes/1048576).toFixed(1)}MB · ${store.base}`);},e=>{setting.setDesc(`${about} 용량을 확인하지 못했습니다: ${e.message} · ${store.base}`);});
 };
 
 module.exports = class CanvasPortal extends Plugin {
