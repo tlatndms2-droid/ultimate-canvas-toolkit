@@ -46,6 +46,12 @@ test('Canvas fallback does not claim editing fields, unrelated surfaces, IME, re
   for(const modifier of ['altKey','ctrlKey','shiftKey','metaKey']){const e=event(' ',{target:f.target,[modifier]:true});f.p.key(e);assert.equal(e.prevented,0);}
   assert.deepEqual(f.counts(),[0,0]);assert.equal(f.media.plays,0);
 });
+test('Enter is left to the open file menu and never opens an editor on a read-only Canvas',()=>{
+  const f=canvasFixture();let opened=0;const insert={isOpen:true};f.p.modules={mindmap:{fileInsert:insert},editor:{editorManager:{openNode(){opened++;}}}};
+  const menu=event('Enter',{target:f.target});f.p.key(menu);assert.equal(menu.stopped,0);assert.equal(opened,0);
+  insert.isOpen=false;const plain=event('Enter',{target:f.target});f.p.key(plain);assert.equal(plain.stopped,1);assert.equal(opened,1);
+  f.p.canvasView().canvas.readonly=true;const locked=event('Enter',{target:f.target});f.p.key(locked);assert.equal(locked.stopped,0);assert.equal(opened,1);
+});
 test('Actual media handler supports key-only play/rate, guards modifiers/repeats, and closes from controls',()=>{
   let scope:any,domKey:Function=()=>{};class Scope {keys=new Map<string,Function>();constructor(){scope=this;}register(_mods:any,key:string,fn:Function){this.keys.set(key,fn);}}
   const body=new Element(),previous=new Element(),win={addEventListener:(type:string,fn:Function)=>{if(type==='keydown')domKey=fn;}};

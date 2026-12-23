@@ -7,6 +7,8 @@ const kinds:Kind[]=['md','canvas','image','pdf','video','audio'],labels=['Markdo
 export class FileInsertMenu{
  private menu:HTMLElement|null=null;private canvas:any;private anchor='';private index=0;private picker:Modal|null=null;
  constructor(private app:App,private commit:(c:any,id:string,file:TFile)=>void,private current:()=>any,register:(fn:()=>void)=>void){register(()=>this.close());const outside=(e:PointerEvent)=>{if(this.menu&&!this.menu.contains(e.target as Node))this.closeMenu()};document.addEventListener('pointerdown',outside,true);register(()=>document.removeEventListener('pointerdown',outside,true));}
+ /** While the menu is open it owns the keyboard; the UCT Enter handler asks this before opening an editor. */
+ get isOpen(){return !!this.menu;}
  private closeMenu(){this.menu?.remove();this.menu=null;}
  close(){this.closeMenu();this.picker?.close();this.picker=null;}
  toggle(c:any,n:any){if(this.menu){this.close();return;}this.close();this.canvas=c;this.anchor=n.id;this.index=0;this.menu=document.body.createDiv({cls:'canvas-mindmap-menu cm-file-menu',attr:{role:'menu','aria-label':'파일 넣기'}});labels.forEach((label,i)=>{const row=this.menu!.createDiv({cls:'canvas-mindmap-option',text:label,attr:{role:'menuitem'}});row.onclick=()=>{this.index=i;this.choose()}});this.paint();this.observe();}
