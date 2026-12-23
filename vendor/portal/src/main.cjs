@@ -236,6 +236,7 @@ module.exports = class CanvasPortal extends Plugin {
         try{const root=JSON.parse(await this.app.vault.read(f));if(Object.keys(root.canvasPortal?.portals||{}).length)records.push(B.record(f.path,root));}
         catch(e){skipped.push(`${f.path} (${e.message})`);console.warn('Canvas Portal backup skipped',f.path,e);}
       }
+      if(automatic&&!records.length&&!skipped.length)return true;
       if(!records.length)throw Error('백업할 포탈이 없습니다. 이전 백업은 유지합니다.');
       const fingerprint=B.digest(JSON.stringify(records));if(automatic&&fingerprint===this.backupFingerprint)return true;
       const result=await store.write(records);this.backupFingerprint=fingerprint;
