@@ -20,7 +20,7 @@ export class UctMini {
   close(){this.root.placement?.cancelPreparation();this.root.library.ui.open=false;this.deferredRefresh=false;this.clear();void this.root.saveLibraryView();}
   toggle(){if(this.root.library.ui.open)this.close();else this.open();}
   private thumbnails?:ThumbnailCache;
-  destroy(){this.clear();void this.thumbnails?.dispose();}
+  destroy(){this.clear();void this.thumbnails?.dispose();this.thumbnails=undefined;}
   refresh(){if(Date.now()<this.clickGuardUntil){window.clearTimeout(this.refreshTimer);this.refreshTimer=window.setTimeout(()=>this.refresh(),this.clickGuardUntil-Date.now()+10);return;}if(!this.root.library.ui.open||!this.root.palette){this.deferredRefresh=false;return;}if(this.root.placement?.active){this.deferredRefresh=true;return;}this.deferredRefresh=false;if(this.renderIsCurrent())return;this.render();}
   private renderIsCurrent(){if(!this.panel?.isConnected||!this.renderedItems||this.renderedShell!==this.renderShell())return false;const items=Object.entries(this.root.library.items);return this.renderedItems.size===items.length&&items.every(([id,item])=>this.renderedItems!.get(id)===this.stamp(item));}
   /** Actions run on the selection, so an item the list no longer shows must not stay selected. */
