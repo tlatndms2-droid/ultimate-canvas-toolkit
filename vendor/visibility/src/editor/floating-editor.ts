@@ -46,7 +46,8 @@ export class FloatingEditor {
  }
  /** Called only when a move or resize ends, so dragging writes the settings file once. A folded panel keeps its unfolded height. */
  private saveBounds(){const p=this.panelEl;this.settings.editorBounds={x:p.offsetLeft,y:p.offsetTop,width:p.offsetWidth,height:this.folded?this.savedHeight:p.offsetHeight};this.settingsChanged();}
- applyAppearance(){const s=this.settings as any;this.panelEl.style.setProperty('--uct-editor-background',s.editorBackground??'#ffffff');this.panelEl.style.setProperty('--uct-editor-opacity',String(s.editorOpacity??1));}
+ applyAppearance(){const s=this.settings as any;// Without a chosen colour the stylesheet falls back to the theme background, so text stays readable in dark themes.
+  if(s.editorBackground)this.panelEl.style.setProperty('--uct-editor-background',s.editorBackground);else this.panelEl.style.removeProperty('--uct-editor-background');this.panelEl.style.setProperty('--uct-editor-opacity',String(s.editorOpacity??1));}
  activate(){
   const others=Array.from(this.overlayEl.ownerDocument.querySelectorAll<HTMLElement>('.cv-editor-overlay')).filter(overlay=>overlay!==this.overlayEl).sort((a,b)=>layerOf(b)-layerOf(a));
   const stack=[this.overlayEl,...others],layers=editorLayers(stack.length);
