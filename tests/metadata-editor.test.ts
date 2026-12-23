@@ -31,6 +31,7 @@ class Element extends Target {
  empty(){for(const child of [...this.children])child.remove();}
  focus(){if(this.isConnected)this.ownerDocument.activeElement=this;}
  select(){}
+ click(){emit(this,'click');}
  matches(selector:string){const attr=/\[([^=\]]+)(?:=["']?([^\]"']+)["']?)?\]/.exec(selector);if(attr&&(this.getAttribute(attr[1])===null||attr[2]!==undefined&&this.getAttribute(attr[1])!==attr[2]))return false;for(const cls of selector.matchAll(/\.([\w-]+)/g))if(!this.className.split(/\s+/).includes(cls[1]))return false;const tag=/^[a-z]+/i.exec(selector);return !tag||this.tagName.toLowerCase()===tag[0].toLowerCase();}
  closest(selector:string):Element|null{for(let element:Element|null=this;element;element=element.parentElement)if(selector.split(',').some(part=>element!.matches(part.trim())))return element;return null;}
  querySelector(selector:string):Element|null{for(const child of this.children){if(child.matches(selector))return child;const nested=child.querySelector(selector);if(nested)return nested;}return null;}
@@ -84,6 +85,12 @@ test('choosing a label swatch restores focus to its replacement so Enter commits
  emit(focused,'keydown',{key:'Enter'});
  assert.equal(canvasEnters,0);assert.equal(f.writes.length,1);assert.equal(f.writes[0][2].labelColor,'#f97300');assert.equal(f.writes[0][2].caption,f.original.caption);assert.equal(f.host.isConnected,false);
  assert.deepEqual(f.canvasCalls(),{canvasKeys:0,canvasEditors:0,canvasLookups:0,compositionToggles:0});
+});
+
+test('Enter on a color swatch chooses that color first, and the next Enter saves it',async()=>{
+ const f=await fixture(true),orange=f.host.querySelector('[aria-label="Label color #f97300"]')!;orange.focus();
+ emit(orange,'keydown',{key:'Enter'});assert.equal(f.host.isConnected,true);assert.equal(f.writes.length,0);
+ emit(f.document.activeElement,'keydown',{key:'Enter'});assert.equal(f.writes[0][2].labelColor,'#f97300');assert.equal(f.host.isConnected,false);
 });
 
 test('window capture delegates label typing and IME to the label editor before any Canvas shortcut handler',async()=>{
