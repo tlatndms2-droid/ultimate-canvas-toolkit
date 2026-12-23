@@ -3,7 +3,7 @@ import {MediaKind,mediaExtensions,mediaTitles,PdfPreviews} from './media-preview
 import {compareByDate,creationGroup,creationGroups} from './image-date-groups';
 import {App,Modal,Setting,TFile,FuzzySuggestModal} from 'obsidian';
 type Kind='md'|'canvas'|MediaKind;
-const kinds:Kind[]=['md','canvas','image','pdf','video','audio'],labels=['Markdown','Canvas','Image','PDF','Video','Audio'];
+const kinds:Kind[]=['md','canvas','image','pdf','video','audio'],labels=['Markdown','Canvas','이미지','PDF','영상','음악'];
 export class FileInsertMenu{
  private menu:HTMLElement|null=null;private canvas:any;private anchor='';private index=0;private picker:Modal|null=null;
  constructor(private app:App,private commit:(c:any,id:string,file:TFile)=>void,private current:()=>any,register:(fn:()=>void)=>void){register(()=>this.close());const outside=(e:PointerEvent)=>{if(this.menu&&!this.menu.contains(e.target as Node))this.closeMenu()};document.addEventListener('pointerdown',outside,true);register(()=>document.removeEventListener('pointerdown',outside,true));}
