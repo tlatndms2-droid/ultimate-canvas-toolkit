@@ -77,18 +77,22 @@ class Store{
     const stat=await this.io.lstat(dir);if(stat.isSymbolicLink()||!stat.isDirectory())throw Error('안전하지 않은 백업 폴더');
     const manifest=path.join(dir,'portal-backup.json');if((await this.io.lstat(manifest)).isSymbolicLink())throw Error('안전하지 않은 백업 정보');
     const payload=readManifest(await this.io.readFile(manifest,'utf8')),allowed=new Set(['portal-backup.json',...Object.keys(payload.exports)]),names=await this.io.readdir(dir);
-    if(names.some(n=>!allowed.has(n)))throw Error('백업 폴더에 별도 파일이 있어 자동 교체를 중단했습니다.');
-    for(const name of names)if(!(await this.io.lstat(path.join(dir,name))).isFile())throw Error('안전하지 않은 백업 파일');
-    return {payload,names};
+    const owned=names.filter(n=>allowed.has(n)),foreign=names.filter(n=>!allowed.has(n));
+    for(const name of owned)if(!(await this.io.lstat(path.join(dir,name))).isFile())throw Error('안전하지 않은 백업 파일');
+    return {payload,names:owned,foreign};
   }
   async removeOwned(dir){
     const {names}=await this.owned(dir);
     // Only verified plugin-generated files, no recursive deletion or directory traversal.
     for(const name of names)await this.io.unlink(path.join(dir,name));await this.io.rmdir(dir);
   }
+  // Files that are not ours were put there by someone; they stay in latest when the backup is replaced.
+  async keepForeign(from,to){
+    for(const name of (await this.owned(from)).foreign){let target=path.join(to,name);for(let i=2;await this.exists(target);i++)target=path.join(to,`${path.parse(name).name} ${i}${path.parse(name).ext}`);await this.io.rename(path.join(from,name),target);}
+  }
   async write(records,createdAt){
     await this.prepare();await this.recover();const latest=path.join(this.dir,'latest'),previous=path.join(this.dir,'.cp-previous');
-    if(await this.exists(previous))await this.removeOwned(previous);
+    if(await this.exists(previous)){if(await this.exists(latest))await this.keepForeign(previous,latest);await this.removeOwned(previous);}
     if(await this.exists(latest))await this.owned(latest);
     const staging=path.join(this.dir,'.cp-staging-'+M.uid());await this.io.mkdir(staging);
     const bundle=makeBundle(records,this.folder,createdAt);
@@ -98,7 +102,7 @@ class Store{
     try{if(await this.exists(latest)){await this.io.rename(latest,previous);moved=true;}await this.io.rename(staging,latest);}
     catch(e){if(moved&&!await this.exists(latest))await this.io.rename(previous,latest);throw e;}
     await this.inspectDir(latest);
-    if(moved)await this.removeOwned(previous);
+    if(moved){await this.keepForeign(previous,latest);await this.removeOwned(previous);}
     return bundle.payload;
   }
   async retarget(oldPath,newPath){
