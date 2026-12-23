@@ -41,6 +41,8 @@ export default class UctPlugin extends Plugin {
   // else ever removes it. Clear ones older than a minute so a write in progress is never touched.
   async removeStaleTemps(){const dir=join(this.basePath,this.rootDir);try{for(const name of await fs.readdir(dir)){if(!/^library.json.[0-9a-f-]{36}.tmp$/.test(name))continue;const full=join(dir,name);if(Date.now()-(await fs.stat(full)).mtimeMs>60000)await fs.rm(full,{force:true});}}catch(error){console.warn('UCT: could not clear leftover library temp files',error);}}
   async saveLibrary(){this.libraryRevision++;this.bindLibrary();const before=this.savedLibraryJSON;await this.writeJSON(this.rootDir+'/library.json',this.library);if(before!==this.savedLibraryJSON&&!this.stopped)this.mini?.refresh();}
+  /** For actions nobody awaits: a failed save must still reach the user. */
+  async saveLibraryOrWarn(){try{await this.saveLibrary();}catch(error){console.error('UCT library save',error);new Notice('Mini 보관함을 저장하지 못했습니다. 방금 바꾼 내용이 다음 실행 때 사라질 수 있습니다.');}}
   async flushPalette(){const palette=this.palette;if(palette.store.saveTimer!==null)window.clearTimeout(palette.store.saveTimer);palette.store.saveTimer=null;const settingsOnly=palette.store.settingsOnly;palette.store.settingsOnly=true;const data=paletteSettings(palette.store.data);await palette.saveData(data);if(!settingsOnly)await this.saveLibrary();}
   bindLibrary(){if(this.palette){this.palette.store.data.items=this.library.items;this.palette.store.data.pendingItemIds=Object.values(this.library.items).filter(i=>i.folderId===null).map(i=>i.id);}}
   session(view?:any):any{return this.canvasRuntime.session(view);}
@@ -94,7 +96,7 @@ export default class UctPlugin extends Plugin {
       module.collectCanvasSelection=(anchor?:HTMLElement)=>this.collectFromButton(anchor);module.cutCanvasSelection=()=>this.collect(true);
       module.syncPaletteItemToCanvas=async()=>{};
       module.handleVaultRename=async(file:any,oldPath:string)=>{renameSource(this.library,oldPath,file.path);const records=module.store.data.canvasNodeMetadata;for(const key of Object.keys(records)){if(key===oldPath||key.startsWith(oldPath+'#uct-portal:')||key.startsWith(oldPath+'/')){records[file.path+key.slice(oldPath.length)]=records[key];delete records[key];}}module.store.changed();await this.saveLibrary();};
-      module.store.reconcileDeletedFile=(path:string,folder:boolean)=>{removeSource(this.library,path,folder);void this.saveLibrary();};
+      module.store.reconcileDeletedFile=(path:string,folder:boolean)=>{removeSource(this.library,path,folder);void this.saveLibraryOrWarn();};
     });
     migratePalette(this.library,this.legacyPalette??this.palette.store.data);for(const item of Object.values(this.library.items))repairPortalPresentation(item);this.bindLibrary();
     const palette=this.palette;
@@ -105,10 +107,10 @@ export default class UctPlugin extends Plugin {
     palette.store.setCanvasNodeMetadata=(path:string,id:string,meta:any)=>{const view=this.canvasView();palette.store.setMetadataRecord(this.spaceKey(path,view),id,{...meta,tags:[]},Date.now());palette.store.changed();this.canvasRuntime.changed(view,'metadata',[id]);};
     // Mini snapshots never participate in the old source-to-Palette sync graph.
     palette.store.linkedCanvasNodes=()=>[];
-    palette.store.addPending=(item:any)=>{item.folderId=null;item.tags=[];this.library.items[item.id]=item;void this.saveLibrary();};
+    palette.store.addPending=(item:any)=>{item.folderId=null;item.tags=[];this.library.items[item.id]=item;void this.saveLibraryOrWarn();};
     // "Export highlights → Mini" used the old store path, which left out folderId. Such items were
     // invisible in Collect and failed the library check on the next start, so Mini items go through here.
-    palette.store.collectCanvasItems=(items:any[])=>{const ids:string[]=[];for(const captured of items){const item=palette.store.existingCollectedItem?.(captured)??captured;if(!this.library.items[item.id]){item.folderId=null;item.tags=Array.isArray(item.tags)?item.tags:[];this.library.items[item.id]=item;}if(!ids.includes(item.id))ids.push(item.id);}void this.saveLibrary();return ids;};
+    palette.store.collectCanvasItems=(items:any[])=>{const ids:string[]=[];for(const captured of items){const item=palette.store.existingCollectedItem?.(captured)??captured;if(!this.library.items[item.id]){item.folderId=null;item.tags=Array.isArray(item.tags)?item.tags:[];this.library.items[item.id]=item;}if(!ids.includes(item.id))ids.push(item.id);}void this.saveLibraryOrWarn();return ids;};
     this.modules.outliner.uctPortalKind=(id:string)=>this.session(this.modules.outliner.adapter.view)?.root?.canvasPortal?.portals?.[id]?.type;
     palette.uctEditLabel=(path:string,id:string)=>{const view=this.app.workspace.getLeavesOfType('canvas').map(l=>l.view as any).find(v=>v.file?.path===path&&v.canvas.nodes.has(id));if(view)this.metadataEditor.label(view,view.canvas.nodes.get(id),true);};
     palette.uctEditCaption=(path:string,id:string)=>{const view=this.app.workspace.getLeavesOfType('canvas').map(l=>l.view as any).find(v=>v.file?.path===path&&v.canvas.nodes.has(id));if(view)this.editCaption(id,view);};
