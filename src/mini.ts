@@ -9,6 +9,7 @@ import {MiniBackup} from './backup';
 import {openSourceRelink} from './source-relink';
 import {undoNotice} from './undo-notice';
 import {editNameInPlace} from './name-input';
+import {openFolderLook,paintFolderIcon} from './folder-look';
 import {beginMiniPointerDrag} from './mini-pointer-drag';
 import {ThumbnailCache,thumbnailCacheDirectory} from './thumbnail-cache';
 const {PreviewService}=require('../vendor/palette/src/preview/preview-service');
@@ -109,9 +110,9 @@ export class UctMini {
   }
   private dropFolderAtMark(id:string){const mark=this.folderDrop;this.clearDropMarks();if(!id||!mark)return;if(mark.side==='into')this.dropFolder(id,mark.view);else this.dropFolderBeside(id,mark.view,mark.side);}
   /** A small name tag follows the cursor instead of the browser's copy of the whole row, which covered the rows below. */
-  private setFolderDragChip(transfer:DataTransfer,row:HTMLElement,name:string){
+  private setFolderDragChip(transfer:DataTransfer,row:HTMLElement,folder:LibraryFolder){
     const chip=row.ownerDocument.body.createDiv({cls:'uct-drag-chip'}),box=chip.createDiv({cls:'uct-drag-chip__box'});
-    setIcon(box.createSpan({cls:'uct-drag-chip__icon'}),'folder');box.createSpan({text:name,cls:'uct-drag-chip__name'});
+    paintFolderIcon(box.createSpan({cls:'uct-drag-chip__icon'}),folder);box.createSpan({text:folder.name,cls:'uct-drag-chip__name'});
     transfer.setDragImage(chip,0,0);window.setTimeout(()=>chip.remove(),0);
   }
   private renderedItems?:Map<string,string>;private renderedShell?:string;private mirroredPlacement=false;
@@ -154,7 +155,7 @@ export class UctMini {
     // all thumbnails while the recovery journal is still being cleaned up.
   }
   private pointerDragCleanup?:()=>void;private deferredRefresh=false;
-  private clear(){this.pointerDragCleanup?.();this.pointerDragCleanup=undefined;window.clearTimeout(this.detailTimer);window.clearTimeout(this.refreshTimer);for(const close of this.previewHosts.values())close();this.previewHosts.clear();window.clearTimeout(this.searchTimer);this.generation++;this.observer?.disconnect();for(const task of this.renderTasks)task.cancel?.();this.renderTasks=[];for(const release of this.releases)release();this.releases=[];this.previews.unload();this.previews=new Component();this.previews.load();this.renderer=new PreviewService(this.root.app,this.previews);this.panel?.remove();this.panel=undefined;}
+  private clear(){this.closeLook?.();this.closeLook=undefined;this.pointerDragCleanup?.();this.pointerDragCleanup=undefined;window.clearTimeout(this.detailTimer);window.clearTimeout(this.refreshTimer);for(const close of this.previewHosts.values())close();this.previewHosts.clear();window.clearTimeout(this.searchTimer);this.generation++;this.observer?.disconnect();for(const task of this.renderTasks)task.cancel?.();this.renderTasks=[];for(const release of this.releases)release();this.releases=[];this.previews.unload();this.previews=new Component();this.previews.load();this.renderer=new PreviewService(this.root.app,this.previews);this.panel?.remove();this.panel=undefined;}
   private name(view=this.view){return view==='collect'?'Inbox':view.startsWith('type:')?view.slice(5):this.root.library.folders.find(f=>f.id===view)?.name??'보관함';}
   private path(id:string|null):string{if(id===null)return 'Inbox';const names:string[]=[];const seen=new Set<string>();while(id&&!seen.has(id)){seen.add(id);const folder=this.root.library.folders.find(f=>f.id===id);if(!folder)break;names.unshift(folder.name);id=folder.parentId;}return names.join(' / ');}
   private missing(item:StoredItem){return missingSource(item,path=>!!this.root.app.vault.getAbstractFileByPath(path));}
@@ -196,7 +197,7 @@ export class UctMini {
     this.folderHeading(sidebar);
     const counts=folderCounts(lib);
     const folders=(parent:string|null,depth:number)=>{for(const folder of lib.folders.filter(f=>f.parentId===parent)){
-      const row=this.folderRowButton(sidebar,folder.name,folder.id,counts.get(folder.id)??0,depth);this.makeFolderDraggable(row,folder);row.oncontextmenu=e=>this.folderMenu(e,folder);
+      const row=this.folderRowButton(sidebar,folder.name,folder.id,counts.get(folder.id)??0,depth,undefined,folder);this.makeFolderDraggable(row,folder);row.oncontextmenu=e=>this.folderMenu(e,folder);
       if(!this.hasChildren(folder.id))continue;
       const toggle=row.createSpan({text:this.collapsed.has(folder.id)?' ▸':' ▾',cls:'uct-folder-toggle'});toggle.onclick=e=>{e.stopPropagation();this.lastNameClick=null;this.toggleFolder(folder.id);};
       if(!this.collapsed.has(folder.id))folders(folder.id,depth+1);
@@ -212,9 +213,9 @@ export class UctMini {
     const lib=this.root.library,folderHead=sidebar.createDiv({cls:'uct-folder-heading'});folderHead.createEl('h3',{text:'폴더'});folderHead.ondragover=e=>{if(e.dataTransfer?.types.includes('application/x-uct-folder')){e.preventDefault();e.stopPropagation();this.clearDropMarks();folderHead.addClass('is-drop');}};folderHead.ondragleave=()=>folderHead.removeClass('is-drop');folderHead.ondrop=e=>{folderHead.removeClass('is-drop');if(!e.dataTransfer?.types.includes('application/x-uct-folder'))return;e.preventDefault();this.dropFolder(e.dataTransfer.getData('application/x-uct-folder'),null);};
     const parents=lib.folders.filter(f=>this.hasChildren(f.id));const allExpanded=parents.length>0&&parents.every(f=>!this.collapsed.has(f.id));const allToggle=this.button(folderHead,'',()=>this.change(()=>this.setCollapsed(allExpanded?parents.map(f=>f.id):[]),()=>this.drawSidebar(),TOGGLE_SAVE_DELAY),'uct-folders-toggle');allToggle.title=allExpanded?'모든 하위 폴더 접기':'모든 하위 폴더 펼치기';allToggle.setAttribute('aria-label',allToggle.title);allToggle.setAttribute('aria-expanded',String(allExpanded));allToggle.disabled=!parents.length;setIcon(allToggle,allExpanded?'chevrons-down-up':'chevrons-up-down');
   }
-  private folderRowButton(sidebar:HTMLElement,label:string,view:string,count:number,depth=0,icon='folder'){
+  private folderRowButton(sidebar:HTMLElement,label:string,view:string,count:number,depth=0,icon?:string,folder?:LibraryFolder){
     const button=this.button(sidebar,'',e=>this.clickFolder(view,e),'uct-folder'+(this.view===view?' is-active':''));
-    const glyph=button.createSpan({cls:'uct-nav-icon'});setIcon(glyph,icon);if(view==='type:링크 포탈')setIcon(glyph.createSpan({cls:'uct-portal-chain'}),'link');
+    const glyph=button.createSpan({cls:'uct-nav-icon'});if(folder)paintFolderIcon(glyph,folder);else setIcon(glyph,icon!);if(view==='type:링크 포탈')setIcon(glyph.createSpan({cls:'uct-portal-chain'}),'link');
     button.createSpan({text:label,cls:'uct-folder-name'});button.title=label;button.setAttribute('aria-label',label);button.style.paddingLeft=(10+depth*14)+'px';button.dataset.view=view;button.createSpan({text:String(count),cls:'uct-count'});
     const folderDrop=view!=='collect'&&!view.startsWith('type:');const zone=(e:DragEvent)=>{const r=button.getBoundingClientRect(),y=e.clientY-r.top;return y<r.height*0.28?'before':y>r.height*0.72?'after':'into';};
     button.ondragover=e=>{const types=e.dataTransfer?.types;if(types?.includes('application/x-uct-folder')){e.stopPropagation();this.clearDropMarks();if(!folderDrop||(this.draggingFolder&&folderSubtree(this.root.library,this.draggingFolder).has(view)))return;e.preventDefault();this.markFolderDrop(button,view,zone(e));return;}if(types?.includes('application/x-uct-items')&&!view.startsWith('type:')){e.preventDefault();button.addClass('is-drop');}};
@@ -227,24 +228,33 @@ export class UctMini {
   private clickFolder(view:string,e:MouseEvent){
     if(this.isFolderRenameClick(view,e))return;
     if(this.view===view){if(this.hasChildren(view))this.toggleFolder(view);return;}
-    if(this.collapsed.has(view)&&this.hasChildren(view)){this.setCollapsed([...this.collapsed].filter(id=>id!==view));this.saveSoon(TOGGLE_SAVE_DELAY);}
     this.openView(view);
   }
-  /** Shows another folder: the list, the cards and the details change, the rest of the window stays. */
+  /** Shows another folder, opened in the list: the list, the cards and the details change, the rest of the window stays. */
   private openView(view:string){
-    const current=this.renderIsCurrent();this.view=view;this.selected=[];this.focus=null;this.anchor=null;
+    const current=this.renderIsCurrent(),before=this.collapsed.size;this.expandTo(view,true);if(this.collapsed.size!==before)this.saveSoon(TOGGLE_SAVE_DELAY);
+    this.view=view;this.selected=[];this.focus=null;this.anchor=null;
     this.redraw();this.panel!.querySelector<HTMLElement>('.uct-item-area')!.scrollTop=0;if(current)this.renderedShell=this.renderShell();
   }
   private makeFolderDraggable(row:HTMLElement,folder:LibraryFolder){
-    row.draggable=true;row.ondragstart=e=>{e.stopPropagation();e.dataTransfer?.setData('application/x-uct-folder',folder.id);if(e.dataTransfer){e.dataTransfer.effectAllowed='move';this.setFolderDragChip(e.dataTransfer,row,folder.name);}this.draggingFolder=folder.id;row.addClass('is-dragging');};
+    row.draggable=true;row.ondragstart=e=>{e.stopPropagation();e.dataTransfer?.setData('application/x-uct-folder',folder.id);if(e.dataTransfer){e.dataTransfer.effectAllowed='move';this.setFolderDragChip(e.dataTransfer,row,folder);}this.draggingFolder=folder.id;row.addClass('is-dragging');};
     row.ondragend=()=>{this.draggingFolder=null;row.removeClass('is-dragging');this.clearDropMarks();};
   }
   private folderMenu(e:MouseEvent,folder:LibraryFolder){
     e.preventDefault();const menu=new Menu();
     menu.addItem(i=>i.setTitle('하위 폴더 만들기').setIcon('folder-plus').onClick(()=>this.newFolder(folder.id)));
     menu.addItem(i=>i.setTitle('이름 변경').setIcon('pencil').onClick(()=>this.editFolderName(folder)));
+    menu.addItem(i=>i.setTitle('아이콘 · 색상 바꾸기').setIcon('palette').onClick(()=>this.chooseFolderLook(e,folder)));
     menu.addItem(i=>i.setTitle('폴더 삭제 · 자료는 Inbox로 이동').setIcon('trash-2').onClick(()=>this.removeFolder(folder)));
     this.showMenu(menu,e);
+  }
+  private closeLook?:()=>void;
+  private chooseFolderLook(at:MouseEvent,folder:LibraryFolder){
+    this.closeLook?.();
+    this.closeLook=openFolderLook(this.panel!.ownerDocument,{x:at.clientX,y:at.clientY},folder,apply=>this.change(apply,()=>this.showFolderLook(folder),TOGGLE_SAVE_DELAY));
+  }
+  private showFolderLook(folder:LibraryFolder){
+    for(const icon of this.panel!.querySelectorAll<HTMLElement>('[data-folder-icon]'))if(icon.dataset.folderIcon===folder.id)paintFolderIcon(icon,folder);
   }
   private showStorage(open:boolean){
     this.root.library.ui.left=open;this.panel?.querySelector('.uct-mini-body')?.toggleClass('is-left-collapsed',!open);
@@ -284,7 +294,7 @@ export class UctMini {
   private releaseThumb(thumb:HTMLElement){this.observer?.unobserve(thumb);this.closePreviewsIn(thumb);}
   private reorder(moved:string[],target:string,side:'before'|'after'){const lib=this.root.library,shown=this.list().map(i=>i.id);if(moved.includes(target))return;this.change(()=>{if(reorderItems(lib,shown,moved,target,side))lib.ui.sort='manual';});}
   private card(area:HTMLElement,item:StoredItem,kept?:HTMLElement){
-    const ui=this.root.library.ui,card=area.createDiv({cls:'uct-item'+(this.selected.includes(item.id)?' is-selected':''),attr:{role:'button','aria-label':itemTitle(item),draggable:'true'}});card.dataset.id=item.id;card.tabIndex=0;if(kept)card.append(kept);else{const thumb=card.createDiv({cls:'uct-thumb'});thumb.dataset.itemId=item.id;this.observer?.observe(thumb);}if(isCutBundle(item)){const badge=card.createDiv({cls:'uct-cut-badge',attr:{'aria-label':'잘라내기 묶음',title:'잘라내기 묶음'}});setIcon(badge,'scissors');}const text=card.createDiv({cls:'uct-item-text'});text.createEl('strong',{text:itemTitle(item)});const kind=text.createDiv({cls:'uct-muted uct-kind'});const glyph=kind.createSpan({cls:'uct-kind-icon'});setIcon(glyph,itemKind(item).icon);if(this.kind(item)==='링크 포탈')setIcon(glyph.createSpan({cls:'uct-portal-chain'}),'link');kind.createSpan({text:this.kind(item)+' · '+new Date(item.createdAt).toLocaleDateString()+(this.missing(item)?' · 원본 없음':'')});if(item.label)text.createSpan({text:item.label,cls:'uct-item-label'});if((this.global&&this.query)||(item.folderId!==null&&item.folderId!==this.view&&this.view!=='collect'&&!this.view.startsWith('type:')))text.createDiv({text:this.path(item.folderId),cls:'uct-muted uct-search-path'});card.onclick=(e:MouseEvent)=>{this.selected=selectionFromEvent(this.selected,item.id,e,this.list().map(i=>i.id),this.anchor);if(!e.shiftKey)this.anchor=item.id;this.focus=this.selected.includes(item.id)?item.id:this.selected.at(-1)??null;this.clickGuardUntil=Date.now()+350;this.updateSelection(true);};card.onkeydown=e=>this.cardKey(e,card,item);card.ondblclick=e=>{e.preventDefault();e.stopPropagation();this.clickGuardUntil=0;this.updateSelection();openItemPreview(this.root,item.id);};card.oncontextmenu=e=>{e.preventDefault();if(!this.selected.includes(item.id))this.selected=[item.id];const menu=new Menu();menu.addItem(i=>i.setTitle('라벨 · 캡션 편집').onClick(()=>new TagLabelModal(this.root.app,this.root.palette,this.selected).open()));menu.addItem(i=>i.setTitle('이름 변경').onClick(()=>new TextPromptModal(this.root.app,'자료 이름 변경',itemTitle(item),async(value:string)=>{const current=this.root.library.items[item.id];if(!current)return false;this.change(()=>{current.displayTitle=value;current.customDisplayTitle=true;current.modifiedAt=Date.now();});}).open()));if(item.type==='card'||item.type==='markdown')menu.addItem(i=>i.setTitle('편집').onClick(()=>this.root.palette.editorManager.openItem(item.id)));if(item.origin?.filePath)menu.addItem(i=>i.setTitle('원본 파일 열기').onClick(()=>this.root.palette.openOriginal(item)));if(item.type==='link'&&item.webLink?.url)menu.addItem(i=>i.setTitle('웹 링크 열기').onClick(()=>this.root.palette.openWebLink(item)));menu.addItem(i=>i.setTitle('삭제').onClick(()=>this.deleteSelected()));this.showMenu(menu,e);};card.onpointerdown=e=>{if(!e.shiftKey||e.button!==0)return;this.pointerDragCleanup?.();this.pointerDragCleanup=beginMiniPointerDrag(card,e,this.root.placement,this.selected.includes(item.id)?this.selected:[item.id]);};card.ondragstart=e=>{const dragged=this.selected.includes(item.id)?this.selected:[item.id];e.dataTransfer?.setData('application/x-uct-items',JSON.stringify(dragged));if(e.dataTransfer)e.dataTransfer.effectAllowed='copyMove';this.root.placement.start(dragged);this.draggingItems=dragged;for(const el of Array.from(area.querySelectorAll<HTMLElement>('.uct-item')))if(dragged.includes(el.dataset.id??''))el.addClass('is-dragging');};card.ondragend=()=>{this.draggingItems=[];area.querySelectorAll('.uct-item.is-dragging').forEach(el=>el.removeClass('is-dragging'));this.clearDropMarks();};const side=(e:DragEvent):'before'|'after'=>{const r=card.getBoundingClientRect();return (ui.mode==='list'?e.clientY-r.top<r.height/2:e.clientX-r.left<r.width/2)?'before':'after';};card.ondragover=e=>{if(!e.dataTransfer?.types.includes('application/x-uct-items'))return;this.clearDropMarks();if(this.draggingItems.includes(item.id))return;e.preventDefault();card.addClass('is-drop-'+side(e));};card.ondragleave=()=>card.removeClass('is-drop-before','is-drop-after');card.ondrop=e=>{card.removeClass('is-drop-before','is-drop-after');if(!e.dataTransfer?.types.includes('application/x-uct-items'))return;e.preventDefault();e.stopPropagation();try{const moved=JSON.parse(e.dataTransfer.getData('application/x-uct-items'));this.reorder(moved,item.id,side(e));}catch(error){console.error('UCT reorder',error);new Notice('자료 순서를 바꾸지 못했습니다.');}};
+    const ui=this.root.library.ui,card=area.createDiv({cls:'uct-item'+(this.selected.includes(item.id)?' is-selected':''),attr:{role:'button','aria-label':itemTitle(item),draggable:'true'}});card.dataset.id=item.id;card.tabIndex=0;if(kept){card.append(kept);kept.dataset.moves=String(Number(kept.dataset.moves??0)+1);}else{const thumb=card.createDiv({cls:'uct-thumb'});thumb.dataset.itemId=item.id;this.observer?.observe(thumb);}if(isCutBundle(item)){const badge=card.createDiv({cls:'uct-cut-badge',attr:{'aria-label':'잘라내기 묶음',title:'잘라내기 묶음'}});setIcon(badge,'scissors');}const text=card.createDiv({cls:'uct-item-text'});text.createEl('strong',{text:itemTitle(item)});const kind=text.createDiv({cls:'uct-muted uct-kind'});const glyph=kind.createSpan({cls:'uct-kind-icon'});setIcon(glyph,itemKind(item).icon);if(this.kind(item)==='링크 포탈')setIcon(glyph.createSpan({cls:'uct-portal-chain'}),'link');kind.createSpan({text:this.kind(item)+' · '+new Date(item.createdAt).toLocaleDateString()+(this.missing(item)?' · 원본 없음':'')});if(item.label)text.createSpan({text:item.label,cls:'uct-item-label'});if((this.global&&this.query)||(item.folderId!==null&&item.folderId!==this.view&&this.view!=='collect'&&!this.view.startsWith('type:')))text.createDiv({text:this.path(item.folderId),cls:'uct-muted uct-search-path'});card.onclick=(e:MouseEvent)=>{this.selected=selectionFromEvent(this.selected,item.id,e,this.list().map(i=>i.id),this.anchor);if(!e.shiftKey)this.anchor=item.id;this.focus=this.selected.includes(item.id)?item.id:this.selected.at(-1)??null;this.clickGuardUntil=Date.now()+350;this.updateSelection(true);};card.onkeydown=e=>this.cardKey(e,card,item);card.ondblclick=e=>{e.preventDefault();e.stopPropagation();this.clickGuardUntil=0;this.updateSelection();openItemPreview(this.root,item.id);};card.oncontextmenu=e=>{e.preventDefault();if(!this.selected.includes(item.id))this.selected=[item.id];const menu=new Menu();menu.addItem(i=>i.setTitle('라벨 · 캡션 편집').onClick(()=>new TagLabelModal(this.root.app,this.root.palette,this.selected).open()));menu.addItem(i=>i.setTitle('이름 변경').onClick(()=>new TextPromptModal(this.root.app,'자료 이름 변경',itemTitle(item),async(value:string)=>{const current=this.root.library.items[item.id];if(!current)return false;this.change(()=>{current.displayTitle=value;current.customDisplayTitle=true;current.modifiedAt=Date.now();});}).open()));if(item.type==='card'||item.type==='markdown')menu.addItem(i=>i.setTitle('편집').onClick(()=>this.root.palette.editorManager.openItem(item.id)));if(item.origin?.filePath)menu.addItem(i=>i.setTitle('원본 파일 열기').onClick(()=>this.root.palette.openOriginal(item)));if(item.type==='link'&&item.webLink?.url)menu.addItem(i=>i.setTitle('웹 링크 열기').onClick(()=>this.root.palette.openWebLink(item)));menu.addItem(i=>i.setTitle('삭제').onClick(()=>this.deleteSelected()));this.showMenu(menu,e);};card.onpointerdown=e=>{if(!e.shiftKey||e.button!==0)return;this.pointerDragCleanup?.();this.pointerDragCleanup=beginMiniPointerDrag(card,e,this.root.placement,this.selected.includes(item.id)?this.selected:[item.id]);};card.ondragstart=e=>{const dragged=this.selected.includes(item.id)?this.selected:[item.id];e.dataTransfer?.setData('application/x-uct-items',JSON.stringify(dragged));if(e.dataTransfer)e.dataTransfer.effectAllowed='copyMove';this.root.placement.start(dragged);this.draggingItems=dragged;for(const el of Array.from(area.querySelectorAll<HTMLElement>('.uct-item')))if(dragged.includes(el.dataset.id??''))el.addClass('is-dragging');};card.ondragend=()=>{this.draggingItems=[];area.querySelectorAll('.uct-item.is-dragging').forEach(el=>el.removeClass('is-dragging'));this.clearDropMarks();};const side=(e:DragEvent):'before'|'after'=>{const r=card.getBoundingClientRect();return (ui.mode==='list'?e.clientY-r.top<r.height/2:e.clientX-r.left<r.width/2)?'before':'after';};card.ondragover=e=>{if(!e.dataTransfer?.types.includes('application/x-uct-items'))return;this.clearDropMarks();if(this.draggingItems.includes(item.id))return;e.preventDefault();card.addClass('is-drop-'+side(e));};card.ondragleave=()=>card.removeClass('is-drop-before','is-drop-after');card.ondrop=e=>{card.removeClass('is-drop-before','is-drop-after');if(!e.dataTransfer?.types.includes('application/x-uct-items'))return;e.preventDefault();e.stopPropagation();try{const moved=JSON.parse(e.dataTransfer.getData('application/x-uct-items'));this.reorder(moved,item.id,side(e));}catch(error){console.error('UCT reorder',error);new Notice('자료 순서를 바꾸지 못했습니다.');}};
   }
   /** Enter selects, and opens the large preview of the card that is already selected; Space adds or removes one card; arrows move. */
   private cardKey(e:KeyboardEvent,card:HTMLElement,item:StoredItem){
@@ -344,7 +354,7 @@ export class UctMini {
   /** The folder appears in the list at once and its name is typed there; Esc leaves the given name, as in Windows. */
   private newFolder(parentId:string|null){
     this.endNameEdit?.(true);const lib=this.root.library,folder:LibraryFolder={id:uid(),name:newFolderName(lib,parentId),parentId};
-    this.change(()=>{lib.folders.push(folder);if(parentId)this.expandTo(parentId,true);});
+    this.change(()=>{lib.folders.push(folder);if(parentId)this.expandTo(parentId,true);},()=>{this.drawSidebar();if(this.view===parentId)this.drawItems();});
     if(!lib.ui.left)this.showStorage(true);
     this.editFolderName(folder);
   }
@@ -375,6 +385,8 @@ export class UctMini {
   private async preview(host:HTMLElement,item:StoredItem,compact:boolean,generation:number){
     let thumbnailKey:string|undefined;
     const valid=()=>generation===this.generation&&host.isConnected;
+    // A card just put in a new place has no final layout yet; freezing it then would keep a shrunken picture on disk.
+    const inPlace=()=>{const moves=host.dataset.moves;return ()=>valid()&&host.dataset.moves===moves;};
     const display=(data:string)=>{if(!valid())return;this.previewHosts.get(host)?.();this.previewHosts.delete(host);host.empty();host.createEl('img',{cls:'uct-cached-thumbnail',attr:{src:data,alt:itemTitle(item),draggable:'false'}});};
     if(compact){try{this.thumbnails??=new ThumbnailCache(thumbnailCacheDirectory(this.root.basePath,this.root.manifest.id),()=>this.root.placement.active);const box=host.getBoundingClientRect(),style=getComputedStyle(host),appearance=JSON.stringify([document.body.classList.contains('theme-dark'),style.fontFamily,style.fontSize,...['--font-text','--font-interface','--font-monospace','--text-normal','--background-primary','--background-secondary','--interactive-accent'].map(name=>style.getPropertyValue(name))]);thumbnailKey=this.thumbnails.key(item,this.root.app,hasOwnText(item)&&item.origin?.filePath?'own-text':'front',box.width,box.height,appearance);const image=await this.thumbnails.get(thumbnailKey);if(!valid())return;if(image){const decoded=new Image();decoded.src=image;try{await decoded.decode();if(valid())display(image);return;}catch{await this.thumbnails.invalidate(thumbnailKey);}}}catch{thumbnailKey=undefined;}}
     const component=new Component();component.load();const cleanup:(()=>void)[]=[];this.previewHosts.set(host,()=>{for(const fn of cleanup)fn();host.querySelectorAll<HTMLMediaElement>('video,audio').forEach(p=>{p.pause();p.removeAttribute('src');p.load();});component.unload();});
@@ -383,6 +395,6 @@ export class UctMini {
       if(file instanceof TFile&&mediaKind(file.name)==='audio'){const audio=host.createEl('audio',{attr:{src:this.root.app.vault.getResourcePath(file)}});audio.controls=!compact;if(compact)host.createSpan({text:'♫ '+file.name});return;}
       let rendered:any=item.uctPreviewGroup?{...item,type:'group',group:item.uctPreviewGroup,cutFromCanvas:false}:{...item,cutFromCanvas:false};if(file instanceof TFile&&file.extension.toLowerCase()==='md'){rendered={...rendered,type:'markdown',content:await this.root.app.vault.cachedRead(file)};}if(compact&&(item.type==='card'||file instanceof TFile&&file.extension.toLowerCase()==='md')){const node={id:'preview',type:file?'file':'text',file:file?.path,text:rendered.content??'',x:0,y:0,width:400,height:280};rendered={...rendered,type:'group',group:{bounds:{width:400,height:280},nodes:[node],edges:[]}};}if(!host.isConnected)return;const target=!compact&&(rendered.type==='markdown'||rendered.type==='card')?host.createDiv({cls:'uct-markdown-preview markdown-rendered'}):host;await new PreviewService(this.root.app,component,this.root.modules.pdf.pool).render(target,rendered,compact);
     }catch(error:any){thumbnailKey=undefined;if(error?.name!=='RenderingCancelledException'&&host.isConnected&&generation===this.generation)host.setText('미리보기를 열 수 없습니다.');}
-    finally{if(compact&&thumbnailKey&&valid())this.thumbnails?.capture(thumbnailKey,host,valid,display);}
+    finally{if(compact&&thumbnailKey&&valid())this.thumbnails?.capture(thumbnailKey,host,inPlace(),display);}
   }
 }

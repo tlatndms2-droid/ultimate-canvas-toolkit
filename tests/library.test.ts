@@ -82,3 +82,12 @@ test('migrating the old palette puts folderless storage items in Inbox and still
   assert.equal(d.items.s.folderId,null);assert.equal(d.items.left.folderId,null);assert.equal(d.items.new.folderId,null,'a freshly collected item stays in Inbox');
   const folder=d.folders.find(f=>f.id===d.items.kid.folderId)!;assert.equal(folder.name,'s');assert.equal(folder.parentId,null);
 });
+test('a chosen folder look is kept, and unusable values fall back to the default',async()=>{
+  const {folderLook}=await import('../src/library.ts');
+  assert.deepEqual(folderLook({id:'a',icon:'brain',color:'#1c7ed6'}),{icon:'brain',color:'#1c7ed6'});assert.deepEqual(folderLook({id:'a',color:'#8B5CF6'}),{color:'#8B5CF6'});
+  for(const bad of [undefined,{},{icon:3,color:'red'},{icon:'<svg>',color:'#12'}])assert.deepEqual(folderLook(bad),{});
+  const old=emptyLibrary();old.folders.push({id:'a',name:'A',parentId:null});validateLibrary(old);old.folders[0].icon='star';validateLibrary(old);
+});
+test('undoing a folder deletion brings its icon and color back',()=>{
+  const d=emptyLibrary();d.folders.push({id:'a',name:'a',parentId:null,icon:'brain',color:'#1c7ed6'});const before=structuredClone(d);deleteFolder(d,'a').undo();assert.deepEqual(d,before);
+});

@@ -85,3 +85,11 @@ test('an old backup with 미분류 restores its items into Inbox and its folders
   assert.deepEqual(inFolder('Inbox'),['T-loose','T-new']);assert.deepEqual(inFolder('Inner'),['T-deep']);assert.equal(folders.find(f=>f.name==='Inner').parentId,recovery);assert.equal(folders.some(f=>f.name==='미분류'),false);
  }finally{await fs.rm(dir,{recursive:true,force:true});}
 });
+test('a backup restores the icon and color of folders, and folders without them stay plain',async()=>{
+ const dir=await fs.mkdtemp(join(tmpdir(),'uct-backup-look-'));
+ try{const archive=join(dir,'look.zip'),Backup=await implementation(archive),source=vault();source.root.library.folders.push({id:'a',name:'Styled',parentId:null,icon:'brain',color:'#1c7ed6'},{id:'b',name:'Plain',parentId:'a'},{id:'c',name:'Broken',parentId:null,icon:7,color:'url(x)'});
+  await new Backup(source.root).save();const target=vault();await new Backup(target.root).restoreBytes(await fs.readFile(archive));
+  const look=(name:string)=>{const f:any=target.root.library.folders.find((f:any)=>f.name===name);return {icon:f.icon,color:f.color};};
+  assert.deepEqual(look('Styled'),{icon:'brain',color:'#1c7ed6'});assert.deepEqual(look('Plain'),{icon:undefined,color:undefined});assert.deepEqual(look('Broken'),{icon:undefined,color:undefined});
+ }finally{await fs.rm(dir,{recursive:true,force:true});}
+});
