@@ -2,7 +2,7 @@ import {itemTitle} from './plain-title';
 import {mediaKind} from './media-format';
 import {Menu,TFile,Notice,MarkdownRenderer,Component,Modal,setIcon} from 'obsidian';
 import type UctPlugin from './main';
-import {uid,deleteFolder,folderCounts,folderSubtree,moveFolder,placeFolder,compareManualOrder,reorderItems,missingSource,hasOwnText,type StoredItem,type LibraryFolder} from './library';
+import {uid,deleteFolder,newFolderName,folderCounts,folderSubtree,moveFolder,placeFolder,compareManualOrder,reorderItems,missingSource,hasOwnText,type StoredItem,type LibraryFolder} from './library';
 import {itemKind,kindIcons,isCutBundle,bundleText} from './item-kind';
 import {openItemPreview} from './item-preview';
 import {MiniBackup} from './backup';
@@ -67,14 +67,17 @@ export class UctMini {
     this.endNameEdit?.(true);if(!shown?.isConnected)return;
     this.endNameEdit=editNameInPlace(shown,{value,label,multiline,save,done:()=>{this.endNameEdit=undefined;if(this.deferredRefresh)window.setTimeout(()=>this.flushDeferredRefresh(),0);}});
   }
-  private lastNameClick:{view:string;at:number}|null=null;
+  private lastNameClick:{view:string;at:number;collapsed:Set<string>}|null=null;
   /** The first click re-renders the list and replaces the row, so the browser's own dblclick never fires;
    * two quick clicks on the same folder name are matched here instead. */
   private isFolderRenameClick(view:string,e:MouseEvent){
     const target=e.target as HTMLElement|null,onName=!!target?.closest?.('.uct-folder-name'),folder=this.root.library.folders.find(f=>f.id===view);
-    const last=this.lastNameClick;this.lastNameClick=onName&&folder?{view,at:e.timeStamp}:null;
+    const last=this.lastNameClick;this.lastNameClick=onName&&folder?{view,at:e.timeStamp,collapsed:this.collapsed}:null;
     if(!onName||!folder||!last||last.view!==view||e.timeStamp-last.at>400)return false;
-    this.lastNameClick=null;this.editFolderName(folder);return true;
+    this.lastNameClick=null;
+    // Renaming is not opening or closing: undo what the first of the two clicks did.
+    if(last.collapsed!==this.collapsed)this.change(()=>this.setCollapsed(last.collapsed),()=>this.drawSidebar(),TOGGLE_SAVE_DELAY);
+    this.editFolderName(folder);return true;
   }
   private folderRow(view:string){return [...this.panel?.querySelectorAll<HTMLElement>('.uct-folder')??[]].find(row=>row.dataset.view===view);}
   private editFolderName(folder:LibraryFolder){
@@ -170,9 +173,11 @@ export class UctMini {
     const title=panel.createDiv({cls:'uct-mini-title'});title.createSpan({text:'UCT · Mini Palette'});this.button(title,'×',()=>this.close()).setAttribute('aria-label','Mini Palette 닫기');this.dragWindow(title);if(this.root.libraryError)panel.createDiv({cls:'uct-library-error',text:this.root.libraryError,attr:{role:'alert'}});
     const body=panel.createDiv({cls:'uct-mini-body'+(!ui.left?' is-left-collapsed':'')});
     const sidebar=body.createDiv({cls:'uct-storage'});sidebar.ondragover=e=>{if(!e.dataTransfer?.types.includes('application/x-uct-folder'))return;if(e.target===sidebar&&this.folderDrop&&this.folderDrop.side!=='into'){e.preventDefault();return;}this.clearDropMarks();};sidebar.ondrop=e=>{if(e.target!==sidebar||!e.dataTransfer?.types.includes('application/x-uct-folder'))return;e.preventDefault();this.dropFolderAtMark(e.dataTransfer.getData('application/x-uct-folder'));};
+    sidebar.oncontextmenu=e=>{if(!(e.target as HTMLElement).closest('button'))this.newFolderMenu(e,'새 폴더 만들기',null);};
     this.storageDivider(sidebar);const main=body.createDiv({cls:'uct-main'});
-    const search=this.buildToolbar(main,body);this.buildSubbar(main);
+    const search=this.buildToolbar(main);this.buildSubbar(main);
     const area=main.createDiv({cls:'uct-item-area'}),generation=this.generation;
+    area.oncontextmenu=e=>{if((e.target as HTMLElement).closest('.uct-item'))return;const inside=this.root.library.folders.some(f=>f.id===this.view);this.newFolderMenu(e,inside?'여기에 새 폴더 만들기':'새 폴더 만들기',inside?this.view:null);};
     this.observer=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting){this.observer?.unobserve(entry.target);const host=entry.target as HTMLElement;const item=this.root.library.items[host.dataset.itemId??''];if(item)void this.preview(host,item,true,generation);}}, {root:area,rootMargin:'200px'});
     this.drawSidebar();this.drawHeading();this.drawItems();this.renderDetail();this.layoutPanels();
     panel.onkeydown=e=>{if((e.target as HTMLElement).closest('input,textarea,select'))return;if(e.key==='Escape'){e.stopPropagation();if(!this.menuOpen)this.close();}if(e.key==='Delete')this.deleteSelected();};
@@ -218,7 +223,13 @@ export class UctMini {
     return button;
   }
   private moveItems(ids:string[],folderId:string|null){this.change(()=>{for(const id of ids){const item=this.root.library.items[id];if(item)item.folderId=folderId;}});}
-  private clickFolder(view:string,e:MouseEvent){if(this.isFolderRenameClick(view,e))return;this.openView(view);}
+  /** Another folder is shown and opened; only the folder already shown closes and opens on a click. */
+  private clickFolder(view:string,e:MouseEvent){
+    if(this.isFolderRenameClick(view,e))return;
+    if(this.view===view){if(this.hasChildren(view))this.toggleFolder(view);return;}
+    if(this.collapsed.has(view)&&this.hasChildren(view)){this.setCollapsed([...this.collapsed].filter(id=>id!==view));this.saveSoon(TOGGLE_SAVE_DELAY);}
+    this.openView(view);
+  }
   /** Shows another folder: the list, the cards and the details change, the rest of the window stays. */
   private openView(view:string){
     const current=this.renderIsCurrent();this.view=view;this.selected=[];this.focus=null;this.anchor=null;
@@ -235,8 +246,13 @@ export class UctMini {
     menu.addItem(i=>i.setTitle('폴더 삭제 · 자료는 Inbox로 이동').setIcon('trash-2').onClick(()=>this.removeFolder(folder)));
     this.showMenu(menu,e);
   }
-  private buildToolbar(main:HTMLElement,body:HTMLElement){
-    const ui=this.root.library.ui,bar=main.createDiv({cls:'uct-main-toolbar'});const titleGroup=bar.createDiv({cls:'uct-collect-heading'});const toggle=this.button(titleGroup,'',()=>{ui.left=!ui.left;body.toggleClass('is-left-collapsed',!ui.left);toggle.title=ui.left?'보관함 접기':'보관함 펼치기';toggle.setAttribute('aria-label',toggle.title);this.layoutPanels();void this.root.saveLibraryView();},'uct-storage-toggle');toggle.setAttribute('aria-label',ui.left?'보관함 접기':'보관함 펼치기');toggle.title=toggle.getAttribute('aria-label')!;setIcon(toggle,'panel-left');titleGroup.createDiv({cls:'uct-view-heading'});
+  private showStorage(open:boolean){
+    this.root.library.ui.left=open;this.panel?.querySelector('.uct-mini-body')?.toggleClass('is-left-collapsed',!open);
+    const toggle=this.panel?.querySelector<HTMLElement>('.uct-storage-toggle');if(toggle){toggle.title=open?'보관함 접기':'보관함 펼치기';toggle.setAttribute('aria-label',toggle.title);}
+    this.layoutPanels();
+  }
+  private buildToolbar(main:HTMLElement){
+    const ui=this.root.library.ui,bar=main.createDiv({cls:'uct-main-toolbar'});const titleGroup=bar.createDiv({cls:'uct-collect-heading'});const toggle=this.button(titleGroup,'',()=>{this.showStorage(!ui.left);void this.root.saveLibraryView();},'uct-storage-toggle');toggle.title=ui.left?'보관함 접기':'보관함 펼치기';toggle.setAttribute('aria-label',toggle.title);setIcon(toggle,'panel-left');titleGroup.createDiv({cls:'uct-view-heading'});
     const actions=bar.createDiv({cls:'uct-toolbar-actions'});const search=actions.createEl('input',{attr:{type:'search',placeholder:'자료 검색','aria-label':'Mini 자료 검색'},value:this.query});search.oninput=()=>{window.clearTimeout(this.searchTimer);this.searchTimer=window.setTimeout(()=>this.setSearchQuery(search.value),120);};const scope=actions.createDiv({cls:'uct-scope-toggle',attr:{role:'group','aria-label':'검색 범위'}});for(const [everywhere,label] of [[false,'현재 목록'],[true,'전체']] as const)this.button(scope,label,()=>{if(this.global===everywhere)return;this.query=search.value;this.global=everywhere;this.render();},this.global===everywhere?'is-active':'').setAttribute('aria-pressed',String(this.global===everywhere));for(const [mode,icon,label]of [['grid','layout-grid','카드 보기'],['list','list','목록 보기']] as const){const b=this.button(actions,'',()=>this.setViewMode(mode),'uct-view-toggle'+(ui.mode===mode?' is-active':''));b.setAttribute('aria-label',label);b.setAttribute('aria-pressed',String(ui.mode===mode));b.title=label;setIcon(b,icon);}
     return search;
   }
@@ -325,7 +341,22 @@ export class UctMini {
   private resizeEdges(panel:HTMLElement){for(const direction of ['n','s','e','w','ne','nw','se','sw']){const grip=panel.createDiv({cls:'uct-resize uct-resize-'+direction,attr:{'aria-label':'Mini 크기 조절 '+direction}});grip.onpointerdown=e=>{if(e.button!==0)return;e.preventDefault();e.stopPropagation();const r=panel.getBoundingClientRect(),x=e.clientX,y=e.clientY,minWidth=Math.min(innerWidth-16,Math.max(360,240+(this.root.library.ui.left?(this.root.library.ui.storageWidth??220):0)+(panel.querySelector('.uct-detail')?290:0)+2));grip.setPointerCapture(e.pointerId);const move=(ev:PointerEvent)=>{let l=r.left,t=r.top,right=r.right,b=r.bottom;const dx=ev.clientX-x,dy=ev.clientY-y;if(direction.includes('e'))right=Math.min(innerWidth-8,Math.max(l+minWidth,r.right+dx));if(direction.includes('w'))l=Math.max(8,Math.min(right-minWidth,r.left+dx));if(direction.includes('s'))b=Math.min(innerHeight-8,Math.max(t+320,r.bottom+dy));if(direction.includes('n'))t=Math.max(8,Math.min(b-320,r.top+dy));Object.assign(panel.style,{left:l+'px',top:t+'px',width:right-l+'px',height:b-t+'px'});};const finish=()=>{grip.removeEventListener('pointermove',move);grip.removeEventListener('pointerup',finish);grip.removeEventListener('pointercancel',finish);this.rememberGeometry();};grip.addEventListener('pointermove',move);grip.addEventListener('pointerup',finish);grip.addEventListener('pointercancel',finish);};}}
   private dropFolderBeside(id:string,targetId:string,side:'before'|'after'){if(!id||id===targetId)return;let moved=false;this.change(()=>{moved=placeFolder(this.root.library,id,targetId,side);});if(!moved)new Notice('폴더를 자기 하위 폴더 옆으로는 옮길 수 없습니다.');}
   private dropFolder(id:string,parentId:string|null){if(!id||id===parentId||this.root.library.folders.find(f=>f.id===id)?.parentId===parentId)return;let moved=false;this.change(()=>{moved=moveFolder(this.root.library,id,parentId);if(moved&&parentId)this.setCollapsed([...this.collapsed].filter(folder=>folder!==parentId));});if(!moved&&parentId)new Notice('폴더를 자기 안이나 하위 폴더 안으로는 옮길 수 없습니다.');}
-  private newFolder(parentId:string|null){new TextPromptModal(this.root.app,parentId?'하위 폴더 만들기':'새 폴더','',(name:string)=>{this.change(()=>{this.root.library.folders.push({id:uid(),name,parentId});});}).open();}
+  /** The folder appears in the list at once and its name is typed there; Esc leaves the given name, as in Windows. */
+  private newFolder(parentId:string|null){
+    this.endNameEdit?.(true);const lib=this.root.library,folder:LibraryFolder={id:uid(),name:newFolderName(lib,parentId),parentId};
+    this.change(()=>{lib.folders.push(folder);if(parentId)this.expandTo(parentId,true);});
+    if(!lib.ui.left)this.showStorage(true);
+    this.editFolderName(folder);
+  }
+  /** Opens every folder above this one, so its row can be seen; `self` opens the folder too. */
+  private expandTo(id:string,self=false){
+    const next=new Set(this.collapsed),folders=new Map(this.root.library.folders.map(f=>[f.id,f]));
+    for(let at=self?id:folders.get(id)?.parentId??null;at&&folders.has(at);at=folders.get(at)!.parentId)next.delete(at);
+    this.setCollapsed(next);
+  }
+  private newFolderMenu(event:MouseEvent,title:string,parentId:string|null){
+    event.preventDefault();const menu=new Menu();menu.addItem(i=>i.setTitle(title).setIcon('folder-plus').onClick(()=>this.newFolder(parentId)));this.showMenu(menu,event);
+  }
   private deleteSelected(){
     const removed=this.selected.map(id=>this.root.library.items[id]).filter((item):item is StoredItem=>!!item);if(!removed.length)return;
     new ConfirmDeleteModal(this.root.app,removed.map(item=>itemTitle(item)),removed.filter(item=>item.cutFromCanvas).length,()=>{
