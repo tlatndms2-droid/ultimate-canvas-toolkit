@@ -1,3 +1,4 @@
+import {itemTitle} from './plain-title';
 import {Modal,Component,TFile,Notice} from 'obsidian';
 import type UctPlugin from './main';
 import {itemKind} from './item-kind';
@@ -9,7 +10,7 @@ export function openItemPreview(root:UctPlugin,id:string){
   if(itemKind(item).label==='PDF'){if(file instanceof TFile)root.modules.pdf.openPopup(file,1);else new Notice('원본 PDF가 없습니다.');return;}
   class Preview extends Modal {
     component=new Component();closed=false;
-    onOpen(){this.component.load();this.modalEl.addClasses(['canvas-palette','uct-large-preview']);this.setTitle(item.displayTitle);const header=this.contentEl.createDiv({cls:'uct-preview-kind',text:itemKind(item).label});const body=this.contentEl.createDiv({cls:'uct-large-preview-body'});const render=new PreviewService(root.app,this.component,root.modules.pdf.pool);const stored:any=item.uctPreviewGroup?{...item,type:'group',group:item.uctPreviewGroup,cutFromCanvas:false}:{...item,cutFromCanvas:false};
+    onOpen(){this.component.load();this.modalEl.addClasses(['canvas-palette','uct-large-preview']);this.setTitle(itemTitle(item));const header=this.contentEl.createDiv({cls:'uct-preview-kind',text:itemKind(item).label});const body=this.contentEl.createDiv({cls:'uct-large-preview-body'});const render=new PreviewService(root.app,this.component,root.modules.pdf.pool);const stored:any=item.uctPreviewGroup?{...item,type:'group',group:item.uctPreviewGroup,cutFromCanvas:false}:{...item,cutFromCanvas:false};
       void (async()=>{try{if(file instanceof TFile&&file.extension.toLowerCase()==='md')stored.content=await root.app.vault.cachedRead(file);if(this.closed)return;
         if(itemKind(item).label==='오디오'&&file instanceof TFile)body.createEl('audio',{attr:{src:root.app.vault.getResourcePath(file),controls:'true'}});
         else if(item.type==='link'&&item.webLink&&render.renderYouTubePlayer(body,item.webLink.url)){}

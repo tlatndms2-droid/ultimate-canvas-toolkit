@@ -1,3 +1,4 @@
+import { plainTitle } from "../../../src/plain-title";
 import { Editor, EventRef, Menu, Notice, Plugin, TAbstractFile, TFile, TFolder } from "obsidian";
 import { CanvasAdapter } from "./canvas/canvas-adapter";
 import { CanvasMetadataController } from "./canvas/canvas-metadata-controller";
@@ -96,7 +97,7 @@ export default class CanvasPalettePlugin extends Plugin {
 
   collectText(text: string, sourcePath?: string, textRange?: { from: { line: number; ch: number }; to: { line: number; ch: number } }): void {
     const now = Date.now();
-    this.store.addPending({ id: createId("card"), type: "card", displayTitle: text.split(/\r?\n/, 1)[0].slice(0, 60) || "글 스크랩", tags: [], label: "", caption: "글 스크랩", backContent: "", facesEnabled: false, createdAt: now, modifiedAt: now, origin: { filePath: sourcePath, textRange }, canvasPlacements: [], content: text });
+    this.store.addPending({ id: createId("card"), type: "card", displayTitle: plainTitle(text).slice(0, 60) || "글 스크랩", tags: [], label: "", caption: "글 스크랩", backContent: "", facesEnabled: false, createdAt: now, modifiedAt: now, origin: { filePath: sourcePath, textRange }, canvasPlacements: [], content: text });
     new Notice("선택한 글을 Mini에 모았습니다.");
   }
 
@@ -135,7 +136,7 @@ export default class CanvasPalettePlugin extends Plugin {
 
   private textItem(text: string, canvasPath: string, textRange: { from: { line: number; ch: number }; to: { line: number; ch: number } }): PaletteItem {
     const now = Date.now();
-    return { id: createId("card"), type: "card", displayTitle: text.split(/\r?\n/, 1)[0].slice(0, 60) || "글 스크랩", tags: [], label: "", caption: "글 스크랩", backContent: "", facesEnabled: false, createdAt: now, modifiedAt: now, origin: { canvasPath, textRange }, canvasPlacements: [], content: text };
+    return { id: createId("card"), type: "card", displayTitle: plainTitle(text).slice(0, 60) || "글 스크랩", tags: [], label: "", caption: "글 스크랩", backContent: "", facesEnabled: false, createdAt: now, modifiedAt: now, origin: { canvasPath, textRange }, canvasPlacements: [], content: text };
   }
 
   private collectCanvasTextToMini(text: string, canvasPath: string, textRange: { from: { line: number; ch: number }; to: { line: number; ch: number } }): void {

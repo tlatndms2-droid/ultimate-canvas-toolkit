@@ -1,3 +1,4 @@
+import { itemTitle } from "../../../../src/plain-title";
 import { App, Notice, TFile } from "obsidian";
 import type CanvasPalettePlugin from "../main";
 import { FloatingEditor } from "./floating-editor";
@@ -48,8 +49,8 @@ export class PaletteEditorManager {
         new Notice("원본 Markdown 파일을 찾지 못했습니다.");
         return null;
       }
-      return { itemId, kind: "file", file, title: item.displayTitle, initialText: await this.app.vault.cachedRead(file) };
+      return { itemId, kind: "file", file, title: itemTitle(item), initialText: await this.app.vault.cachedRead(file) };
     }
-    return { itemId, kind: "card", file: null, title: item.displayTitle, initialText: item.content ?? "" };
+    return { itemId, kind: "card", file: null, title: itemTitle(item), initialText: item.content ?? "" };
   }
 }
