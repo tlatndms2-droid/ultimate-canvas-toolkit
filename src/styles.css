@@ -243,8 +243,10 @@ textarea.uct-caption-input{height:auto;min-height:0;resize:none}
 .uct-text-hug .markdown-preview-view :is(h1,h2,h3,h4,h5,h6){line-height:1.35}.uct-text-hug .markdown-preview-view li{padding-block:0;margin-inline-start:1.45em}
 .uct-text-wrap .markdown-preview-sizer{width:100%!important;max-width:none!important}
 .uct-text-words .markdown-preview-sizer{word-break:keep-all;overflow-wrap:anywhere}
+/* Obsidian puts a blank of up to 16px above and below the text of a card, which would push the text out of its box. */
+.uct-text:is(.uct-text-hug,.uct-text-words) .canvas-node-content .markdown-preview-view::before,.uct-text:is(.uct-text-hug,.uct-text-words) .canvas-node-content .markdown-preview-view::after{display:none!important}
 /* Rounded widths may hide up to a pixel, so the text is measured in slightly less room. */
-.uct-text-measure .markdown-preview-sizer,.uct-text-measure .markdown-preview-sizer *{overflow-wrap:normal!important}.uct-text-measure .markdown-preview-sizer{width:calc(100% - 1px)!important}
+.uct-text-measure .markdown-preview-sizer,.uct-text-measure .markdown-preview-sizer *{overflow-wrap:normal!important}.uct-text-measure .markdown-preview-sizer{width:calc(100% - 1px)!important}.uct-text-measure .canvas-node-content .markdown-preview-view{overflow:hidden!important}
 .uct-text-armed,.uct-text-armed .canvas-node,.uct-text-armed .canvas-node-content-blocker{cursor:crosshair!important}
 .uct-text-button[aria-pressed=true]{color:var(--interactive-accent)}
 .uct-text-panel{position:absolute;left:16px;top:16px;z-index:var(--layer-popover);width:250px;padding:12px;background:var(--background-primary);color:var(--text-normal);border:1px solid var(--background-modifier-border);border-radius:8px;box-shadow:var(--shadow-s);font-size:var(--font-ui-small);cursor:default}

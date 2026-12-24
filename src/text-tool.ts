@@ -303,6 +303,13 @@ export class TextTool{
       tool.dragBox(view,node,event,direction);
     };
     node.onResizePointerdown=wrapped;
+    // Obsidian's own fitting reads the card in a way that does not suit a text; here the height closes in on the text.
+    const hadFit=Object.hasOwn(node,'onResizeDblclick'),originalFit=node.onResizeDblclick;
+    const fitted=function(this:any,event:MouseEvent,direction:string){
+      if(!tool.owns(node))return originalFit.call(this,event,direction);
+      event.preventDefault();if(/^(top|bottom)$/.test(direction)&&!node.isEditing&&tool.fitBox(node,0))node.canvas.requestSave();
+    };
+    node.onResizeDblclick=fitted;
     // Undo and redo write the old data straight into the card.
     const hadData=Object.hasOwn(node,'setData'),originalData=node.setData;
     const withStyle=function(this:any,...args:any[]){
@@ -312,6 +319,7 @@ export class TextTool{
     };
     node.setData=withStyle;
     return ()=>{
+      if(node.onResizeDblclick===fitted){if(hadFit)node.onResizeDblclick=originalFit;else delete node.onResizeDblclick;}
       if(node.setData===withStyle){if(hadData)node.setData=originalData;else delete node.setData;}
       if(node.onResizePointerdown===wrapped){if(had)node.onResizePointerdown=original;else delete node.onResizePointerdown;}
     };
