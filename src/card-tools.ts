@@ -14,7 +14,7 @@ const CARD_TOOLS_SECTION='uct-card-tools'; // groups these items in the right-cl
 const placeUctSections=(menu:Menu)=>(menu as any).addSections?.(['uct-outliner',CARD_TOOLS_SECTION]);
 const EDITING_CONFLICT='Exit card editing before modifying the Canvas';
 
-interface Host extends Plugin {usesDefaultHotkey(command:string):boolean;modules:Record<string,any>;textTool?:{fontButton(canvas:any):HTMLElement|null};canvasView():any;metadata(path:string,id:string,view:any):any;spaceKey(path:string,view:any):string;palette:any;canvasRuntime:{changed(view:any,kind:'metadata',ids:string[]):void}}
+interface Host extends Plugin {usesDefaultHotkey(command:string):boolean;modules:Record<string,any>;textTool?:{fontButton(canvas:any):HTMLElement|null;syncPanel(canvas:any):void};canvasView():any;metadata(path:string,id:string,view:any):any;spaceKey(path:string,view:any):string;palette:any;canvasRuntime:{changed(view:any,kind:'metadata',ids:string[]):void}}
 
 const isEditing=(node:any)=>Boolean(node?.isEditing);
 const selectionOf=(canvas:any):any[]=>canvas?.selection?[...canvas.selection].filter((n:any)=>canvas.nodes?.has(n.id)):[];
@@ -71,7 +71,8 @@ function fitTextCardsToHeight(nodes:any[]){
   return count;
 }
 
-const isLoomAutoHeightNode=(node:any)=>{const type=node?.getData?.()?.type;return (type==='text'||type==='file')&&!isEditing(node);};
+// The box of a `hug` text already follows the text, so the button would only come and go around editing.
+const isLoomAutoHeightNode=(node:any)=>{const data=node?.getData?.(),type=data?.type;return (type==='text'&&!data.cdtText?.hug||type==='file')&&!isEditing(node);};
 const loomAutoHeightNodes=(canvas:any)=>selectionOf(canvas).filter(isLoomAutoHeightNode).filter((n:any)=>typeof n.onResizeDblclick==='function');
 
 function applyAutoHeight(canvas:any,button:HTMLButtonElement){
@@ -249,16 +250,16 @@ function autoHeightButton(canvas:any){
 }
 
 function decorateToolbar(host:Host,canvas:any){
+  host.textTool?.syncPanel(canvas);
   const menuEl:HTMLElement|undefined=canvas?.menu?.menuEl;if(!(menuEl instanceof HTMLElement))return;
   // Redraw the buttons where they already were, as Advanced Canvas replaces its button in place.
   // Appending would push them behind buttons other modules added after them (Mini Palette).
-  const advanced=advancedAutoResize(host.app),oldResize=advanced?null:menuEl.querySelector(`#${AUTO_RESIZE_BUTTON_ID}`),oldHeight=menuEl.querySelector(`.${AUTO_HEIGHT_BUTTON_CLASS}`);
-  const anchor=(oldHeight??oldResize)?.nextSibling??null;
-  oldResize?.remove();oldHeight?.remove();
+  const advanced=advancedAutoResize(host.app),oldResize=advanced?null:menuEl.querySelector(`#${AUTO_RESIZE_BUTTON_ID}`),oldHeight=menuEl.querySelector(`.${AUTO_HEIGHT_BUTTON_CLASS}`),oldFont=menuEl.querySelector('.uct-text-font');
+  const anchor=(oldFont??oldHeight??oldResize)?.nextSibling??menuEl.querySelector(':scope > .cp-canvas-toolbar-separator');
+  oldResize?.remove();oldHeight?.remove();oldFont?.remove();
   if(!selectionOf(canvas).length)return;
   const resize=advanced?null:autoResizeButton(host,canvas);if(resize)menuEl.insertBefore(resize,anchor);
   const height=autoHeightButton(canvas);if(height)menuEl.insertBefore(height,anchor);
-  menuEl.querySelector('.uct-text-font')?.remove();
   const font=host.textTool?.fontButton(canvas);if(font)menuEl.insertBefore(font,anchor);
 }
 

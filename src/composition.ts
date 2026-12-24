@@ -16,7 +16,8 @@ const defaultTemplates:WritingTemplate[]=[
  {id:'mono',name:'흑백 타자기',asset:'mono',region:{x:.20,y:.13,width:.60,height:.54},font:'바탕',fontSize:20,lineHeight:1.8,color:'#202020',fit:'contain'}
 ];
 let fontsPromise:Promise<string[]>|undefined;
-export function installedFonts():Promise<string[]> {
+export function installedFonts(refresh=false):Promise<string[]> {
+ if(refresh)fontsPromise=undefined;
  return fontsPromise??=new Promise(resolve=>{
    execFile('powershell.exe',['-NoProfile','-NonInteractive','-WindowStyle','Hidden','-Command',"[Console]::OutputEncoding=[Text.UTF8Encoding]::new(); Add-Type -AssemblyName System.Drawing; $uctFonts=[System.Drawing.Text.InstalledFontCollection]::new(); ConvertTo-Json -Compress -InputObject @($uctFonts.Families | ForEach-Object { $_.Name }); $uctFonts.Dispose()"],{windowsHide:true,timeout:15000},(error,stdout)=>{
      try{const list=JSON.parse(stdout.replace(/^\uFEFF/,''));resolve(Array.isArray(list)?list.sort((a,b)=>a.localeCompare(b)):[]);}catch{resolve([]);}if(error)fontsPromise=undefined;

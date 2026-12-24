@@ -18,7 +18,7 @@ Obsidian 1.14.4 이상에서 BRAT의 **Add beta plugin**에 `tlatndms2-droid/ult
 | Outliner / Canvas Search | O / Alt+F |
 | 포탈 보기 | Outliner의 **포탈 보기**. 캔버스의 모든 포탈을 트리로 표시, 더블클릭하면 그 포탈로 이동 |
 | 여러 항목을 Collection으로 | Outliner에서 Ctrl·Shift 클릭 → 우클릭 **선택한 아이템 컬렉션으로 넣기** |
-| 글자(텍스트 도구) | 캔버스 아래 **T** 버튼 또는 T → 드래그. 드래그한 높이가 글자 크기 |
+| 글자(텍스트 도구) | 캔버스 아래 **T** 버튼 또는 T → 드래그. 드래그한 높이가 글자 크기. 이때나 글을 편집할 때 열리는 **텍스트** 패널, 또는 글을 선택하면 뜨는 도구 모음의 **폰트** 버튼으로 폰트 변경 |
 | 카드 글자 크기 | 카드의 % 배지를 위아래로 드래그, 더블클릭하면 직접 입력(최대 1000%) |
 | 새 카드 기본 글자 크기 | 캔버스 오른쪽 조작 버튼의 % |
 | auto resize 켜기·끄기 | Alt+R. 카드를 내용에 한 번 맞추기는 Alt+Shift+R |
@@ -54,7 +54,7 @@ Node.js 22 이상과 pnpm에서 `pnpm install`, `pnpm build`, `pnpm check`, `pnp
 - [구현과 검증 기록](docs/uct/IMPLEMENTATION_PLAN.md)
 - [사용자 확인 체크리스트](docs/uct/USER_CHECKLIST.md)
 
-현재 버전은 0.6.1입니다. 기존 모든 기능의 모든 분기를 검증한 것은 아니며 검증 범위는 구현 기록에 구분했습니다. Image Copy의 파일 클립보드 기능은 Windows 전용입니다.
+현재 버전은 0.6.2입니다. 기존 모든 기능의 모든 분기를 검증한 것은 아니며 검증 범위는 구현 기록에 구분했습니다. Image Copy의 파일 클립보드 기능은 Windows 전용입니다.
 
 ## 화면과 조작
 
