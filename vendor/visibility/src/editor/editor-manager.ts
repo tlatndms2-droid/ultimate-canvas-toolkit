@@ -8,6 +8,8 @@ import { FloatingEditor } from "./floating-editor";
 
 export class EditorManager {
   private readonly editors = new Map<string, FloatingEditor>();
+  /** Called with the card once its editor has saved and closed. */
+  uctClosed?: (node: CanvasNodeLike) => void;
 
   constructor(
     private readonly app: App,
@@ -58,6 +60,7 @@ export class EditorManager {
       () => void this.plugin.savePluginData(),
       () => {
         if (this.editors.get(key) === editor) this.editors.delete(key);
+        this.uctClosed?.(target.node);
         void this.plugin.refreshOpenCanvases();
       }
     );
