@@ -46,7 +46,7 @@ test('Mini PDF preview does not render after closing while getPage is pending',a
  // Execute the actual preview method with a delayed PDF page, without opening Obsidian.
  class TFile{extension='pdf';}
  class Component{load(){}unload(){}}
- const exports={};const context={exports,module:{exports},require:()=>({TFile,Component,hasOwnText:()=>false}),console};
+ const exports={};const context={exports,module:{exports},require:()=>({TFile,Component,hasOwnText:()=>false}),console,getComputedStyle:()=>({getPropertyValue:()=>'styled'})};
  vm.runInNewContext(transformSync(readFileSync(resolve('src/mini.ts'),'utf8'),{loader:'ts',format:'cjs'}).code,context);
  for(const close of [false,true]){
   let resolvePage!:(page:any)=>void,signalStarted!:()=>void;
@@ -62,4 +62,15 @@ test('Mini PDF preview does not render after closing while getPage is pending',a
   resolvePage(page);await pending;
   assert.equal(renders,close?0:1);assert.equal(releases,close?1:0);
  }
+});
+
+test('Mini draws no preview until the stylesheet Obsidian adds after onload is there',async()=>{
+ const exports={};let styled=false,drawn=0;const frames:(()=>void)[]=[];
+ const context={exports,module:{exports},require:()=>({TFile:class{},Component:class{load(){}unload(){}},hasOwnText:()=>true,PreviewService:class{async render(){drawn++;}}}),console,getComputedStyle:()=>({getPropertyValue:()=>styled?'styled':''}),requestAnimationFrame:(run:()=>void)=>frames.push(run)};
+ vm.runInNewContext(transformSync(readFileSync(resolve('src/mini.ts'),'utf8'),{loader:'ts',format:'cjs'}).code,context);
+ const mini=Object.create((context.module.exports as any).UctMini.prototype);Object.assign(mini,{root:{app:{},modules:{pdf:{}}},generation:1,previewHosts:new Map()});
+ const host={isConnected:true,querySelectorAll:()=>[],setText:(message:string)=>assert.fail(message)};
+ const pending=mini.preview(host,{id:'image',type:'image'},true,1);
+ for(let i=0;i<3;i++){assert.equal(drawn,0);frames.shift()!();await new Promise(setImmediate);}
+ styled=true;frames.shift()!();await pending;assert.equal(drawn,1);
 });

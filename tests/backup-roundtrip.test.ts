@@ -45,7 +45,7 @@ test('actual manual ZIP restores nested folders, required files and internal lin
  for(const[p,text]of originalsBefore)assert.equal(new TextDecoder().decode(target.entries.get(p)!.data),text);
  assert.ok(target.root.library.items.existing);const added:any[]=Object.values(target.root.library.items).filter((i:any)=>i.id!=='existing');assert.equal(added.length,2);
  const parent=target.root.library.folders.find((f:any)=>f.name==='Parent'),child=target.root.library.folders.find((f:any)=>f.name==='Child');assert.equal(parent.parentId,recovery);assert.equal(child.parentId,parent.id);
- const md=added.find(i=>i.type==='markdown'),portal=added.find(i=>i.uctPortal);assert.equal(portal.folderId,child.id);assert.equal(target.root.library.folders.find((f:any)=>f.id===md.folderId).name,'Collect');
+ const md=added.find(i=>i.type==='markdown'),portal=added.find(i=>i.uctPortal);assert.equal(portal.folderId,child.id);assert.equal(target.root.library.folders.find((f:any)=>f.id===md.folderId).name,'Inbox');
  const canvasPath=portal.uctPortal.transfer.canvasPortalTransfer.portals.p.target;const canvas=JSON.parse(new TextDecoder().decode(target.entries.get(canvasPath)!.data));assert.equal(canvas.nodes[0].file,md.origin.filePath);
  const restoredMd=new TextDecoder().decode(target.entries.get(md.origin.filePath)!.data);assert.ok(!restoredMd.includes('../assets/image.svg'));assert.ok(created.some(p=>restoredMd.includes(p)&&p.endsWith('image.svg')));
 }));
@@ -74,5 +74,22 @@ test('a referenced empty Canvas (new 0-byte file) is backed up and restored inst
   await new Backup(target.root).restoreBytes(await fs.readFile(archive),created);
   assert.equal(created.length,1);assert.equal(new TextDecoder().decode(target.entries.get(created[0])!.data),'');
   assert.equal(new TextDecoder().decode(target.entries.get('boards/empty.canvas')!.data),'user content');
+ }finally{await fs.rm(dir,{recursive:true,force:true});}
+});
+test('an old backup with 미분류 restores its items into Inbox and its folders to the top of the recovery folder',async()=>{
+ const dir=await fs.mkdtemp(join(tmpdir(),'uct-backup-inbox-'));
+ try{const archive=join(dir,'old.zip'),Backup=await implementation(archive),source=vault();source.root.library.folders.push({id:'unclassified',name:'미분류',parentId:null},{id:'inner',name:'Inner',parentId:'unclassified'});
+  for(const [id,folder] of [['new',null],['loose','unclassified'],['deep','inner']] as const)source.root.library.items[id]={...item(id,folder,''),displayTitle:'T-'+id,origin:{}};
+  await new Backup(source.root).save();const target=vault(),recovery=await new Backup(target.root).restoreBytes(await fs.readFile(archive));validateLibrary(target.root.library);
+  const folders:any[]=target.root.library.folders,inFolder=(name:string)=>Object.values(target.root.library.items as any).filter((i:any)=>i.folderId===folders.find(f=>f.name===name)?.id).map((i:any)=>i.displayTitle).sort();
+  assert.deepEqual(inFolder('Inbox'),['T-loose','T-new']);assert.deepEqual(inFolder('Inner'),['T-deep']);assert.equal(folders.find(f=>f.name==='Inner').parentId,recovery);assert.equal(folders.some(f=>f.name==='미분류'),false);
+ }finally{await fs.rm(dir,{recursive:true,force:true});}
+});
+test('a backup restores the icon and color of folders, and folders without them stay plain',async()=>{
+ const dir=await fs.mkdtemp(join(tmpdir(),'uct-backup-look-'));
+ try{const archive=join(dir,'look.zip'),Backup=await implementation(archive),source=vault();source.root.library.folders.push({id:'a',name:'Styled',parentId:null,icon:'brain',color:'#1c7ed6'},{id:'b',name:'Plain',parentId:'a'},{id:'c',name:'Broken',parentId:null,icon:7,color:'url(x)'});
+  await new Backup(source.root).save();const target=vault();await new Backup(target.root).restoreBytes(await fs.readFile(archive));
+  const look=(name:string)=>{const f:any=target.root.library.folders.find((f:any)=>f.name===name);return {icon:f.icon,color:f.color};};
+  assert.deepEqual(look('Styled'),{icon:'brain',color:'#1c7ed6'});assert.deepEqual(look('Plain'),{icon:undefined,color:undefined});assert.deepEqual(look('Broken'),{icon:undefined,color:undefined});
  }finally{await fs.rm(dir,{recursive:true,force:true});}
 });

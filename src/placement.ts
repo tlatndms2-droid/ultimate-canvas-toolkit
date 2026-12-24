@@ -15,6 +15,12 @@ export function placementWatch(root:any,space:string|null,area:{minX:number;minY
   const near=graph.nodes.filter((n:any)=>n.x<area.maxX&&n.x+n.width>area.minX&&n.y<area.maxY&&n.y+n.height>area.minY).map((n:any)=>[n.id,n.x,n.y,n.width,n.height]);
   return JSON.stringify([root.nodes.length,root.edges.length,Object.keys(root.canvasPortal?.portals??{}).length,graph.nodes.length,graph.edges.length,near]);
 }
+/** A drop cut off by the update still remembers its item in 미분류; the library moved that item to Inbox, and a mismatch would block the recovery. */
+export function journalWithInbox(journal:any,folders:{id:string}[]){
+  if(!Array.isArray(journal?.records)||folders.some(f=>f.id==='unclassified'))return journal;
+  for(const record of journal.records)for(const item of Object.values(record?.itemSnapshots??{}) as any[])if(item?.folderId==='unclassified')item.folderId=null;
+  return journal;
+}
 const WATCH_MARGIN=400;
 export class MiniPlacement {
   private ids:string[]=[];private overlay:HTMLElement|null=null;private parts:Part[]=[];private context:any;private point:{x:number;y:number}|null=null;private busy=false;private collided=false;private collisionNodes:any[]=[];private contextKey="";
@@ -24,7 +30,7 @@ export class MiniPlacement {
   private preparedItems=new Map<string,string>();
   private preparation?:PlacementPreparation;
   async initialize(){
-    const root=this.root;this.journal=new PlacementJournal({readJournal:()=>this.root.readJSON(this.root.rootDir+'/placement-pending.json'),writeJournal:data=>this.root.writeJSON(this.root.rootDir+'/placement-pending.json',data),readCanvas:path=>this.root.readJSON(path),saveLibrary:()=>this.root.saveLibrary(),canvasIsSaving:path=>this.root.app.workspace.getLeavesOfType('canvas').some(leaf=>{const view=leaf.view as any;return view.file?.path===path&&(view.saving===true||view.saveAgain===true);}),libraryChanged:restored=>this.root.mini.refreshPlacementState?.(restored)},{get items(){return root.library.items;}});
+    const root=this.root;this.journal=new PlacementJournal({readJournal:async()=>journalWithInbox(await this.root.readJSON(this.root.rootDir+'/placement-pending.json'),this.root.library.folders),writeJournal:data=>this.root.writeJSON(this.root.rootDir+'/placement-pending.json',data),readCanvas:path=>this.root.readJSON(path),saveLibrary:()=>this.root.saveLibrary(),canvasIsSaving:path=>this.root.app.workspace.getLeavesOfType('canvas').some(leaf=>{const view=leaf.view as any;return view.file?.path===path&&(view.saving===true||view.saveAgain===true);}),libraryChanged:restored=>this.root.mini.refreshPlacementState?.(restored)},{get items(){return root.library.items;}});
     try{await this.journal.load();this.ready=true;
       // Reload can reuse an unsaved live Canvas: persist it before disk-only recovery.
       for(const record of this.journal.listRecords())for(const leaf of root.app.workspace.getLeavesOfType('canvas')){const view=leaf.view as any;if(view.file?.path!==record.path)continue;if(typeof view.data!=='string'||typeof view.lastSavedData!=='string')throw Error('Canvas is still loading');await view.save();}
