@@ -1,5 +1,5 @@
 // Saved-value rules of the card font module (no Obsidian imports, so tests can load it).
-export const BASE=100,MIN=50,MAX=250,STEP=5,DRAG_STEP_PX=12;
+export const BASE=100,MIN=50,MAX=1000,STEP=5,DRAG_STEP_PX=12;
 export const DEFAULT:FontState={scale:BASE};
 export type Pair=[number,number];
 export interface FontState{scale:number;from?:Pair;to?:Pair}
@@ -7,6 +7,13 @@ export interface CardSize{state:FontState;size:Pair;native?:Pair}
 
 export const sameSize=(node:any,size?:Pair)=>!!size&&node.width===size[0]&&node.height===size[1];
 export function resize(node:any,size?:Pair){if(size&&!sameSize(node,size))node.resize({width:size[0],height:size[1]});}
+/** A typed or saved % as a whole number inside the range; null when it is not a number. */
+export function clampScale(value:unknown):number|null{
+  const number=typeof value==='string'?parseFloat(value):value;
+  return typeof number==='number'&&Number.isFinite(number)?Math.min(MAX,Math.max(MIN,Math.round(number))):null;
+}
+/** The % after dragging the badge up by `distance` px: one `snap` for every step. */
+export const dragScale=(start:number,distance:number,snap:number)=>clampScale(start+Math.trunc(distance/DRAG_STEP_PX)*snap)!;
 const validPair=(pair:any):pair is Pair=>Array.isArray(pair)&&pair.length===2&&pair.every((d:any)=>Number.isSafeInteger(d)&&d>0);
 function validState(stored:any):FontState|null{
   const scale=typeof stored==='number'?stored:stored?.scale;
@@ -25,7 +32,8 @@ export function scaleCard({state,size,native}:CardSize,scale:number):CardSize{
 }
 export function supports(node:any){
   const data=node?.getData?.();
-  if(data?.canvasPortalRef)return false;
+  // The card that leaves a portal is drawn by the portal and cannot be changed.
+  if(data?.canvasPortalRef&&data.canvasPortalRef.role!=='entry')return false;
   return data?.type==='text'||(data?.type==='file'&&(node.file?.extension??data.file?.split('.').pop())?.toLowerCase()==='md');
 }
 

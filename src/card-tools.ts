@@ -184,7 +184,7 @@ function resizeAfterEditing(node:any){
   if(setNodeHeight(node,measuredHeight(rendered,el=>el.clientHeight)))node.canvas?.requestSave();
 }
 
-function watchEditingState(host:Host,node:any){
+export function watchEditingState(host:Plugin,node:any){
   const proto=Object.getPrototypeOf(node);if(!proto||proto.__uctAutoResize)return;
   const original=proto.setIsEditing;if(typeof original!=='function')return;
   const patched=function(this:any,editing:boolean,...rest:any[]){

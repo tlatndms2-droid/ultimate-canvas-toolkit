@@ -163,6 +163,9 @@ input.uct-name-input,textarea.uct-name-input{display:block;flex:1;width:100%;min
   pointer-events: auto;
   touch-action: none;
   user-select: none;
+  /* Cards can be very large now, so the badge stays readable when zoomed out. */
+  transform: scale(var(--zoom-multiplier, 1));
+  transform-origin: left bottom;
 }
 
 .canvas-node > .ccf-size:hover,
@@ -216,3 +219,11 @@ textarea.uct-caption-input{height:auto;min-height:0;resize:none}
 .uct-main.is-help .uct-subbar{display:none}.uct-main.is-help .uct-item-area{flex:0 0 0;height:0;padding:0;overflow:hidden;visibility:hidden}
 .uct-help{flex:1;min-height:0;overflow:auto;margin-top:14px;padding:4px 6px 16px;outline:none;user-select:text}.uct-help h2{font-size:20px;margin:0 0 4px}.uct-help h3{font-size:14px;margin:18px 0 6px;color:var(--text-accent)}
 .uct-help dl{display:grid;grid-template-columns:minmax(110px,170px) minmax(0,1fr);margin:0;font-size:13px}.uct-help dt,.uct-help dd{margin:0;padding:6px 12px 6px 0;border-top:1px solid var(--uct-line)}.uct-help dt{font-weight:600}.uct-help dd{color:var(--text-muted)}
+
+.canvas-node > .ccf-size > .ccf-input{width:60px;height:22px;padding:0;border:0;box-shadow:none;background:transparent;color:inherit;font:inherit;text-align:center;cursor:text;user-select:text}
+.canvas-node > .ccf-size:has(> .ccf-input){background:var(--background-primary);color:var(--text-normal);cursor:text}
+.uct-new-size > button.canvas-control-item{width:100%;height:auto;min-height:33px;padding:0;border:0;border-radius:0;box-shadow:none;background:transparent;font-size:11px;font-variant-numeric:tabular-nums;color:inherit;cursor:pointer}
+.uct-new-size > button.canvas-control-item.is-active{background:var(--interactive-accent);color:var(--text-on-accent)}
+.uct-size-popover{position:absolute;z-index:var(--layer-popover);width:250px;padding:12px;background:var(--background-primary);color:var(--text-normal);border:1px solid var(--background-modifier-border);border-radius:8px;box-shadow:var(--shadow-s);font-size:var(--font-ui-small)}
+.uct-size-popover__switch{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.uct-size-popover__value{display:flex;align-items:center;gap:8px}.uct-size-popover__value input[type=range]{flex:1;min-width:0}.uct-size-popover__value input[type=number]{width:62px}

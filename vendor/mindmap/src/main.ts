@@ -386,9 +386,11 @@ export default class CanvasMindmap extends Plugin {
    if(this.settings.width===null||this.settings.height===null){this.settings.width??=defaults.width;this.settings.height??=defaults.height;void this.persist();}
    const path=(this as any).uctSpaceKey?.(c.view.file.path,c.view)??c.view.file.path;let source=this.settings.origins[path];const candidates=sources(before,anchor);if(!candidates.some(n=>n.id===source))source=candidates[0]?.id;
    const id=crypto.randomUUID().replace(/-/g,'').slice(0,16);
-   const after=createLayout(before,{anchor,id,direction,tab,width:this.settings.width!,height:this.settings.height!,gap:this.settings.gap,connected:this.settings.mode==='connect',source});
+   const start=(this as any).uctNewCard?.()??{scale:1,fields:{}};
+   const after=createLayout(before,{anchor,id,direction,tab,width:Math.round(this.settings.width!*start.scale),height:Math.round(this.settings.height!*start.scale),gap:this.settings.gap,connected:this.settings.mode==='connect',source});
+   Object.assign(after.nodes.find(n=>n.id===id)!,start.fields);
    c.requestPushHistory.cancel?.();c.pushHistory(before);const history={data:[...c.history.data],current:c.history.current};
-   try{applyCreation(c,before,after);c.selectOnly(c.nodes.get(id));this.selections.capture(c);this.navigation.focus(c,c.nodes.get(id));c.requestPushHistory.cancel?.();c.requestSave(false);}
+   try{applyCreation(c,before,after);start.created?.(c,id);c.selectOnly(c.nodes.get(id));this.selections.capture(c);this.navigation.focus(c,c.nodes.get(id));c.requestPushHistory.cancel?.();c.requestSave(false);}
    catch(error){c.setData(before);c.history.data=history.data;c.history.current=history.current;c.updateHistoryUI();if(selection[0]&&c.nodes.has(selection[0]))c.selectOnly(c.nodes.get(selection[0]));c.requestSave();throw error;}
   }catch(error){console.error('Canvas Mindmap creation failed',error);new Notice('카드를 생성하지 못했습니다. 기존 카드와 연결을 복원했습니다.');}
  }

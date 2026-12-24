@@ -18,7 +18,7 @@ test('migration keeps the value of the space the card is in now when one card ha
 });
 
 test('migration skips broken entries and plain 100%',()=>{
-  const sizes=migrateOriginalSizes({sizes:[[[P,null,'a'],{scale:999}],[[P,null],{scale:120}],'x',[[P,null,'c'],{scale:100}]]},()=>undefined);
+  const sizes=migrateOriginalSizes({sizes:[[[P,null,'a'],{scale:1001}],[[P,null],{scale:120}],'x',[[P,null,'c'],{scale:100}]]},()=>undefined);
   assert.equal(sizes.size,0);
 });
 
