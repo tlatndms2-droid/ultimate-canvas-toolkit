@@ -1,5 +1,6 @@
 import {Notice,TFile,setIcon,Scope} from 'obsidian';
 import type UctPlugin from './main';
+import type {NameMount} from './item-preview';
 
 import {mediaKind,albumArt} from './media-format';
 
@@ -31,24 +32,27 @@ export class MediaPreview {
   const kind=media.tagName==='IMG'?'image':media.tagName==='VIDEO'?'video':'audio';
   e.preventDefault();e.stopImmediatePropagation();if('pause'in media)media.pause();this.open(src,kind,file?.name??media.getAttribute('alt')??'',file??undefined);
  }
- openFile(file:TFile){const kind=mediaKind(file.path);if(!kind)return false;this.open(this.root.app.vault.getResourcePath(file),kind,file.name,file);return true;}
- open(src:string,kind:'image'|'video'|'audio',name:string,file?:TFile){
+ openFile(file:TFile,itemName?:NameMount){const kind=mediaKind(file.path);if(!kind)return false;this.open(this.root.app.vault.getResourcePath(file),kind,file.name,file,itemName);return true;}
+ open(src:string,kind:'image'|'video'|'audio',name:string,file?:TFile,itemName?:NameMount){
   this.current?.close();const doc=document,win=window,previous=doc.activeElement as HTMLElement|null;
   const el=doc.body.createDiv({cls:'uct-media-preview',attr:{role:'dialog','aria-label':name||'미디어 미리보기',tabindex:'-1'}}),abort=new AbortController();
-  let media:HTMLMediaElement|undefined,coverUrl:string|undefined,closed=false;
+  let media:HTMLMediaElement|undefined,coverUrl:string|undefined,keepName:(()=>void)|undefined,closed=false;
   const scope=new Scope(this.root.app.scope);
   abort.signal.addEventListener('abort',()=>this.root.app.keymap.popScope(scope));
-  const key=file?.path??src;const close=()=>{if(closed)return;closed=true;if(media){if(Number.isFinite(media.currentTime))this.positions.set(key,media.currentTime);media.pause();media.removeAttribute('src');media.load();}if(coverUrl)URL.revokeObjectURL(coverUrl);abort.abort();el.remove();this.root.previewWindows.delete(handle);if(this.current?.el===el)this.current=undefined;if(previous?.isConnected)previous.focus();};
+  const key=file?.path??src;const close=()=>{if(closed)return;closed=true;keepName?.();if(media){if(Number.isFinite(media.currentTime))this.positions.set(key,media.currentTime);media.pause();media.removeAttribute('src');media.load();}if(coverUrl)URL.revokeObjectURL(coverUrl);abort.abort();el.remove();this.root.previewWindows.delete(handle);if(this.current?.el===el)this.current=undefined;if(previous?.isConnected)previous.focus();};
   const handle={close};this.current={el,close};this.root.previewWindows.add(handle);
   el.onpointerdown=e=>{if(e.target===el)close();};
-  const handleKey=(e:KeyboardEvent)=>{if(e.isComposing)return;let handled=true;if(e.key==='Escape')close();else if(media&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey){if((e.code==='Space'||e.key===' ')&&!e.altKey){if(!e.repeat){if(media.paused)void media.play().catch(()=>{});else media.pause();}}else if(e.key==='ArrowLeft'&&!e.altKey)media.currentTime=Math.max(0,media.currentTime-5);else if(e.key==='ArrowRight'&&!e.altKey&&Number.isFinite(media.duration))media.currentTime=Math.min(media.duration,media.currentTime+5);else if(e.key==='ArrowUp'&&!e.altKey)media.volume=Math.min(1,Math.round((media.volume+.05)*100)/100);else if(e.key==='ArrowDown'&&!e.altKey)media.volume=Math.max(0,Math.round((media.volume-.05)*100)/100);else if(e.altKey&&(e.code==='Period'||e.code==='Comma'||e.key==='.'||e.key===','))media.playbackRate=Math.max(.25,Math.min(4,media.playbackRate+((e.code==='Period'||e.key==='.')?.25:-.25)));else handled=false;}else handled=false;if(handled){e.preventDefault();e.stopImmediatePropagation();return false;}};
+  const handleKey=(e:KeyboardEvent)=>{if(e.isComposing||(e.target as HTMLElement).closest?.('.uct-name-input'))return;let handled=true;if(e.key==='Escape')close();else if(media&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey){if((e.code==='Space'||e.key===' ')&&!e.altKey){if(!e.repeat){if(media.paused)void media.play().catch(()=>{});else media.pause();}}else if(e.key==='ArrowLeft'&&!e.altKey)media.currentTime=Math.max(0,media.currentTime-5);else if(e.key==='ArrowRight'&&!e.altKey&&Number.isFinite(media.duration))media.currentTime=Math.min(media.duration,media.currentTime+5);else if(e.key==='ArrowUp'&&!e.altKey)media.volume=Math.min(1,Math.round((media.volume+.05)*100)/100);else if(e.key==='ArrowDown'&&!e.altKey)media.volume=Math.max(0,Math.round((media.volume-.05)*100)/100);else if(e.altKey&&(e.code==='Period'||e.code==='Comma'||e.key==='.'||e.key===','))media.playbackRate=Math.max(.25,Math.min(4,media.playbackRate+((e.code==='Period'||e.key==='.')?.25:-.25)));else handled=false;}else handled=false;if(handled){e.preventDefault();e.stopImmediatePropagation();return false;}};
   // Obsidian scopes run before DOM listeners, including when Chromium media controls own focus.
   for(const key of ['Escape',' ','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','.',','])scope.register(null,key,handleKey);
   this.root.app.keymap.pushScope(scope);
   win.addEventListener('keydown',handleKey,{capture:true,signal:abort.signal});
+  // The name stands above the picture, so the picture leaves room for it.
+  if(itemName&&kind!=='audio')keepName=itemName(el.createDiv({cls:'uct-media-name'}));
+  const room=itemName?112:48;
   if(kind==='image'){
    const img=el.createEl('img',{cls:'uct-lightbox-image',attr:{src,alt:name,draggable:'false'}});let scale=1,x=0,y=0;
-   const fit=()=>{if(!img.naturalWidth)return;const factor=Math.min((win.innerWidth-48)/img.naturalWidth,(win.innerHeight-48)/img.naturalHeight);img.style.width=img.naturalWidth*factor+'px';img.style.height=img.naturalHeight*factor+'px';};img.onload=fit;win.addEventListener('resize',fit,{signal:abort.signal});
+   const fit=()=>{if(!img.naturalWidth)return;const factor=Math.min((win.innerWidth-48)/img.naturalWidth,(win.innerHeight-room)/img.naturalHeight);img.style.width=img.naturalWidth*factor+'px';img.style.height=img.naturalHeight*factor+'px';};img.onload=fit;win.addEventListener('resize',fit,{signal:abort.signal});
    const draw=()=>{img.style.transform=`translate(${x}px,${y}px) scale(${scale})`;img.style.cursor=scale>1?'grab':'zoom-in';};
    img.onwheel=e=>{e.preventDefault();e.stopPropagation();const next=Math.max(1,Math.min(12,scale*Math.exp(-e.deltaY*.002)));const rect=img.getBoundingClientRect(),cx=rect.left+rect.width/2,cy=rect.top+rect.height/2;x-=(e.clientX-cx)*(next/scale-1);y-=(e.clientY-cy)*(next/scale-1);scale=next;if(scale===1)x=y=0;draw();};
    img.ondblclick=e=>{e.preventDefault();e.stopPropagation();scale=1;x=y=0;draw();};
@@ -56,7 +60,7 @@ export class MediaPreview {
   }else{
    const host=kind==='audio'?el.createDiv({cls:'uct-audio-preview'}):el;
    if(kind==='audio'){
-    const cover=host.createDiv({cls:'uct-album-cover'});setIcon(cover,'audio-lines');host.createEl('div',{cls:'uct-audio-title',text:name});
+    const cover=host.createDiv({cls:'uct-album-cover'});setIcon(cover,'audio-lines');const title=host.createEl('div',{cls:'uct-audio-title',text:name});if(itemName)keepName=itemName(title);
     if(file)void this.root.app.vault.readBinary(file).then(data=>{if(closed)return;const art=albumArt(data);if(art){coverUrl=URL.createObjectURL(new Blob([art.data as BlobPart],{type:art.mime}));cover.empty();cover.createEl('img',{attr:{src:coverUrl,alt:'앨범 이미지'}});}}).catch(()=>{});
    }
    media=host.createEl(kind,{cls:'uct-lightbox-'+kind,attr:{src,preload:'metadata'}}) as HTMLMediaElement;
