@@ -55,10 +55,14 @@ class FontModal extends FuzzySuggestModal<string>{
 class TextSession{
   armed=false;private button:HTMLElement|null=null;private band:HTMLElement|null=null;private stopDrag:(()=>void)|null=null;private restoreLayer=()=>{};
   private down=(event:PointerEvent)=>this.start(event);
-  private escape=(event:KeyboardEvent)=>{if(event.key==='Escape'&&(this.armed||this.stopDrag)&&!event.isComposing){event.preventDefault();event.stopImmediatePropagation();this.disarm();}};
+  private keydown=(event:KeyboardEvent)=>{
+    // The main window's keys go through main.ts, which knows what else is open; a separate window has only this listener.
+    if(this.win!==window&&this.tool.handleKey(event,this.view))return;
+    if(event.key==='Escape'&&(this.armed||this.stopDrag)&&!event.isComposing){event.preventDefault();event.stopImmediatePropagation();this.disarm();}
+  };
   constructor(private tool:TextTool,public view:any){
     view.canvas.wrapperEl.addEventListener('pointerdown',this.down,true);
-    this.win.addEventListener('keydown',this.escape,true);
+    this.win.addEventListener('keydown',this.keydown,true);
     // The handles are shared by all cards. On a text only the corners work, so the sides step back.
     const layer=view.canvas.nodeInteractionLayer,original=layer?.setTarget;
     if(!original)return;
@@ -113,7 +117,7 @@ class TextSession{
       win.removeEventListener('pointermove',move,true);win.removeEventListener('pointerup',end,true);win.removeEventListener('pointercancel',cancel,true);
     };
   }
-  destroy(){this.disarm();this.restoreLayer();this.button?.remove();this.canvas.wrapperEl.removeEventListener('pointerdown',this.down,true);this.win.removeEventListener('keydown',this.escape,true);}
+  destroy(){this.disarm();this.restoreLayer();this.button?.remove();this.canvas.wrapperEl.removeEventListener('pointerdown',this.down,true);this.win.removeEventListener('keydown',this.keydown,true);}
 }
 
 export class TextTool{
@@ -141,11 +145,18 @@ export class TextTool{
   }
   /** T is a plain letter, so it only counts while the Canvas itself has the keyboard. */
   canStart(view:any){
-    const active=document.activeElement;
-    return this.enabled&&!!view&&this.sessions.has(view)&&!view.canvas.readonly&&this.host.app.workspace.activeLeaf?.view===view
+    if(!view?.canvas)return false;
+    const active=view.canvas.wrapperEl.ownerDocument.activeElement;
+    return this.enabled&&this.sessions.has(view)&&!view.canvas.readonly&&this.host.app.workspace.activeLeaf?.view===view
       &&!active?.closest('input,textarea,select,[contenteditable=true],.modal,.menu,iframe')&&![...view.canvas.nodes.values()].some((node:any)=>node.isEditing);
   }
   toggle(view:any){this.sessions.get(view)?.toggle();}
+  /** T by its place on the keyboard, so it also works while Korean is on. */
+  handleKey(event:KeyboardEvent,view:any){
+    if(event.code!=='KeyT'||event.defaultPrevented||event.repeat||event.isComposing||event.altKey||event.ctrlKey||event.shiftKey||event.metaKey)return false;
+    if(!this.host.usesDefaultHotkey('create-text')||!this.canStart(view))return false;
+    event.preventDefault();event.stopImmediatePropagation();this.toggle(view);return true;
+  }
 
   private legacyKey(view:any,node:any){return JSON.stringify([view.file?.path,node.id]);}
   /** Before the merge a text could also have a card font size, and that one was shown. */
@@ -331,7 +342,9 @@ export function registerTextTool(host:Host){
   host.register(host.options.onChange(sync));
   // Obsidian does not announce that a plugin was switched on or off.
   host.registerInterval(window.setInterval(()=>{if(tool.originalChanged)sync();},1000));
-  host.addCommand({id:'create-text',name:'텍스트 만들기',hotkeys:[{modifiers:[],key:'t'}],checkCallback:checking=>{
+  // No default hotkey here: Obsidian swallows a hotkey's letter even when the command refuses, so T could not be typed anywhere.
+  // `handleKey` listens for T on the Canvas instead.
+  host.addCommand({id:'create-text',name:'텍스트 만들기',checkCallback:checking=>{
     const view=host.canvasView();if(!tool.canStart(view))return false;if(!checking)tool.toggle(view);return true;
   }});
   host.register(()=>tool.destroy());
