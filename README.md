@@ -16,6 +16,12 @@ Obsidian 1.14.4 이상에서 BRAT의 **Add beta plugin**에 `tlatndms2-droid/ult
 | PDF 읽기 / 크게 보기 | Enter / Shift+Enter. Esc로 닫기 |
 | 포탈 입장·나가기 | Ctrl+Enter 또는 왼쪽 위 **나가기**. Outliner가 현재 공간으로 전환 |
 | Outliner / Canvas Search | O / Alt+F |
+| 포탈 보기 | Outliner의 **포탈 보기**. 캔버스의 모든 포탈을 트리로 표시, 더블클릭하면 그 포탈로 이동 |
+| 여러 항목을 Collection으로 | Outliner에서 Ctrl·Shift 클릭 → 우클릭 **선택한 아이템 컬렉션으로 넣기** |
+| 글자(텍스트 도구) | 캔버스 아래 **T** 버튼 또는 T → 드래그. 드래그한 높이가 글자 크기 |
+| 카드 글자 크기 | 카드의 % 배지를 위아래로 드래그, 더블클릭하면 직접 입력(최대 1000%) |
+| 새 카드 기본 글자 크기 | 캔버스 오른쪽 조작 버튼의 % |
+| auto resize 켜기·끄기 | Alt+R. 카드를 내용에 한 번 맞추기는 Alt+Shift+R |
 | 라벨 생성 | Alt+L → 카드 위에 이름 직접 입력. 라벨 더블클릭 → 이름·색상 |
 | 캡션 생성 | Alt+C 또는 카드 아래에 나타나는 ＋ |
 | Mini 열기 | 명령 팔레트의 **Mini Palette 열기/닫기** |
@@ -29,6 +35,10 @@ Obsidian 1.14.4 이상에서 BRAT의 **Add beta plugin**에 `tlatndms2-droid/ult
 일반 이미지·PDF·Markdown 항목은 원본 파일에 연결됩니다. 이름·위치 변경을 따라가고 **원본 파일 삭제 시 해당 Mini 항목도 제거**됩니다. Canvas 카드만 삭제·잘라내는 것은 파일 삭제가 아닙니다. 링크 포탈은 예외로 모은 시점의 내부 Canvas와 필요한 로컬 파일을 별도 보관하여 원본 삭제 후에도 유지합니다. 웹 주소의 원격 콘텐츠 전체를 오프라인 보관하는 기능은 아닙니다.
 
 폴더에 넣지 않은 자료는 모두 **Inbox**에 있습니다. 폴더를 삭제하면 직접 들어 있던 항목은 Inbox로 돌아오고, 하위 폴더와 그 안의 자료는 한 단계 위로 올라갑니다. 예전 버전의 “미분류”에 있던 자료는 처음 실행할 때 Inbox로, 미분류 안의 폴더는 맨 위 단계로 옮깁니다. ZIP 복구는 기존 자료를 덮어쓰지 않습니다. Mini 자동 백업·과거 시점 보관은 없습니다. 포탈 자체의 저장 안전 기능은 유지합니다.
+
+일반 Outliner 목록에는 포탈이 나오지 않습니다. 이전에 등록하거나 Collection에 넣은 포탈 기록은 지우지 않고 화면에서만 숨깁니다. 카드를 등록하면 닫혀 있던 Collection과 그룹이 펼쳐지고 그 항목이 강조됩니다. Outliner 사이드바가 닫혀 있으면 Remote Outliner가 잠시 열렸다가 4초 뒤 닫히며, 마우스를 올리거나 조작하면 닫히지 않습니다.
+
+글자 크기 드래그 스냅, auto resize 기본값과 단축키, 텍스트 도구는 UCT 설정의 **캔버스 카드**에서 바꿉니다. **Canvas Text Tool** 플러그인이 켜져 있으면 UCT의 텍스트 도구는 쉬므로, UCT에서 쓰려면 그 플러그인을 끄세요. 이미 만든 글은 그대로 이어서 고칠 수 있습니다. Advanced Canvas의 auto resize가 켜져 있으면 버튼과 크기 조절은 Advanced Canvas에 맡깁니다.
 
 ## 제거하기 전에 꼭 백업하세요
 
@@ -44,7 +54,7 @@ Node.js 22 이상과 pnpm에서 `pnpm install`, `pnpm build`, `pnpm check`, `pnp
 - [구현과 검증 기록](docs/uct/IMPLEMENTATION_PLAN.md)
 - [사용자 확인 체크리스트](docs/uct/USER_CHECKLIST.md)
 
-현재 버전은 0.5.1입니다. 기존 모든 기능의 모든 분기를 검증한 것은 아니며 검증 범위는 구현 기록에 구분했습니다. Image Copy의 파일 클립보드 기능은 Windows 전용입니다.
+현재 버전은 0.6.0입니다. 기존 모든 기능의 모든 분기를 검증한 것은 아니며 검증 범위는 구현 기록에 구분했습니다. Image Copy의 파일 클립보드 기능은 Windows 전용입니다.
 
 ## 화면과 조작
 
