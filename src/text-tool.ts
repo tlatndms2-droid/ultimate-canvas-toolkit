@@ -1,15 +1,15 @@
 import {FuzzySuggestModal,Notice,setIcon,setTooltip,type App,type Plugin} from 'obsidian';
-import {LINE_HEIGHT,anchorRect,cornerPercent,draggedPercent,drawnWidth,isTextData,newStyle,percentOf,readStyle,sizeOf,type Rect,type TextStyle} from './text-model';
+import {LINE_HEIGHT,anchorRect,draggedPercent,draggedSize,drawnWidth,isTextData,largestPercent,newStyle,percentOf,readStyle,scaledPercent,sizeOf,type Rect,type TextStyle} from './text-model';
 import {newCardScale} from './canvas-options-model';
 import type {CanvasOptionStore} from './canvas-options';
-import {BASE,MAX,type FontState} from './card-font-model';
+import {BASE,MAX,MIN,type FontState} from './card-font-model';
 import {installedFonts} from './composition';
 import {holdCanvasKeys} from './typing-scope';
 
 // Canvas Text Tool 0.1.0 (tlatndms2-droid/obsidian-canvas-text-tool), moved into UCT: transparent text without a
 // border, made with the T button. Its cards (`cdtText`) are read and written in the same form. What differs:
-// - The size is the % of the card badge and nothing else. The original searched for a size that fits the box, so the
-//   text changed size when typing ended; here the box follows the text.
+// - The text fits the box only while the box is dragged, and it is measured the same way until the end, so nothing jumps
+//   on release. The original also refitted when typing ended; here typing keeps the size and the box grows.
 // - The panel holds only the font. It opens and closes as the original did; the toolbar button also sets the font.
 
 const ORIGINAL_ID='canvas-text-tool',STYLE_ID='uct-text-style',FONT_BUTTON_CLASS='uct-text-font';
@@ -30,14 +30,14 @@ export class TextScale{
   }
   get count(){return this.starts.length;}
   set(percent:number){for(const start of this.starts)this.tool.resize(start.node,start,percent);}
-  setCorner(dx:number,corner:string){
-    for(const start of this.starts)this.tool.resize(start.node,start,cornerPercent(start.percent,start.rect.width,dx,corner),corner);
+  setBox(dx:number,dy:number,direction:string){
+    for(const start of this.starts)this.tool.fitText(start.node,start,draggedSize(start.rect,dx,dy,direction),direction);
   }
   restore(){
     for(const start of this.starts)this.tool.restore(start.node,start);
   }
   commit(){
-    const changed=this.starts.filter(({node,percent})=>this.tool.percent(this.view,node)!==percent);
+    const changed=this.starts.filter(({node,percent,rect})=>this.tool.percent(this.view,node)!==percent||node.width!==rect.width||node.height!==rect.height);
     if(!changed.length)return;
     for(const {node} of changed)this.tool.dropLegacy(this.view,node);
     this.view.canvas.requestSave();
@@ -107,7 +107,7 @@ class TextPanel{
 
 /** The T button and the drag that makes a text, for one Canvas tab. */
 class TextSession{
-  armed=false;private button:HTMLElement|null=null;private band:HTMLElement|null=null;private stopDrag:(()=>void)|null=null;private restoreLayer=()=>{};
+  armed=false;private button:HTMLElement|null=null;private band:HTMLElement|null=null;private stopDrag:(()=>void)|null=null;
   readonly panel:TextPanel;
   private down=(event:PointerEvent)=>this.start(event);
   private keydown=(event:KeyboardEvent)=>{
@@ -124,11 +124,6 @@ class TextSession{
     this.panel=new TextPanel(tool,view.canvas);
     view.canvas.wrapperEl.addEventListener('pointerdown',this.down,true);
     this.win.addEventListener('keydown',this.keydown,true);
-    // The handles are shared by all cards. On a text only the corners work, so the sides step back.
-    const layer=view.canvas.nodeInteractionLayer,original=layer?.setTarget;
-    if(!original)return;
-    const wrapped=function(this:any,target:any){const result=original.call(this,target);layer.interactionEl.classList.toggle('uct-text-handles',!!target&&tool.owns(target));return result;};
-    layer.setTarget=wrapped;this.restoreLayer=()=>{if(layer.setTarget===wrapped)delete layer.setTarget;layer.interactionEl.classList.remove('uct-text-handles');};
   }
   private get canvas(){return this.view.canvas;}
   private get win(){return this.canvas.wrapperEl.ownerDocument.defaultView as Window;}
@@ -181,11 +176,11 @@ class TextSession{
       win.removeEventListener('pointermove',move,true);win.removeEventListener('pointerup',end,true);win.removeEventListener('pointercancel',cancel,true);
     };
   }
-  destroy(){this.disarm();this.panel.close();this.restoreLayer();this.button?.remove();this.canvas.wrapperEl.removeEventListener('pointerdown',this.down,true);this.win.removeEventListener('keydown',this.keydown,true);}
+  destroy(){this.disarm();this.panel.close();this.button?.remove();this.canvas.wrapperEl.removeEventListener('pointerdown',this.down,true);this.win.removeEventListener('keydown',this.keydown,true);}
 }
 
 export class TextTool{
-  private sessions=new Map<any,TextSession>();private painted=new Map<any,()=>void>();private editing=new Map<any,{view:any;text:string}>();
+  private sessions=new Map<any,TextSession>();private painted=new Map<any,()=>void>();private editing=new Map<any,{view:any;text:string;height:number}>();
   private frames=new WeakSet<Document>();private resized=new WeakSet<any>();private noticeShown=false;private wasOriginalOn=false;
   legacy:LegacySizes|null=null;
   constructor(private host:Host){}
@@ -237,23 +232,46 @@ export class TextTool{
   /** Back to how a size change found the card. */
   restore(node:any,start:Start){this.resized.delete(node);this.write(node,start.saved);this.applyStyle(node,start.style);node.moveAndResize(start.rect);}
 
-  resize(node:any,start:Start,percent:number,corner='bottomright'){
+  resize(node:any,start:Start,percent:number){
     if(percent===start.percent){this.restore(node,start);return;}
     this.resized.add(node);this.write(node,{...start.style,size:sizeOf(percent,this.base),autoFit:false});
     const ratio=percent/start.percent,scaled={width:start.rect.width*ratio,height:start.rect.height*ratio};
-    // A drawn width grows with the text, so the lines break at the same places.
-    if(start.style.wrap)node.moveAndResize(anchorRect(start.rect,{width:Math.ceil(scaled.width),height:Math.ceil(scaled.height)},corner));
-    else node.moveAndResize(anchorRect(start.rect,this.measure(node)??scaled,corner));
+    // The user's own box grows with the text, so the lines break at the same places.
+    if(start.style.wrap){this.place(node,{...start.rect,width:Math.ceil(scaled.width),height:Math.ceil(scaled.height)});this.fitBox(node);}
+    else node.moveAndResize({...start.rect,...this.measure(node)??scaled});
+  }
+  /** The card moves on screen at the next frame; measuring needs it now. */
+  private place(node:any,rect:Rect){node.moveAndResize(rect);node.render();}
+  /** The largest text that fits the dragged box. The box stays as dragged unless even the smallest text is higher. */
+  fitText(node:any,start:Start,box:{width:number;height:number},direction:string){
+    if(box.width===start.rect.width&&box.height===start.rect.height){this.restore(node,start);return;}
+    this.resized.add(node);
+    const style:TextStyle={...start.style,autoFit:false,words:true,...(start.style.hug?{wrap:true}:{})};
+    this.applyStyle(node,style);this.place(node,anchorRect(start.rect,box,direction));
+    const sizer=node.isEditing?null:node.nodeEl.querySelector('.markdown-preview-sizer') as HTMLElement|null;
+    let percent=scaledPercent(start.percent,start.rect,box),height=box.height;
+    if(sizer?.offsetHeight){
+      const {classList,style:css}=node.nodeEl as HTMLElement,room=box.height-2*style.padding;
+      const show=(value:number)=>css.setProperty('--uct-text-size',sizeOf(value,this.base)+'px');
+      const fits=(value:number)=>{show(value);return sizer.scrollWidth<=sizer.clientWidth&&sizer.offsetHeight<=room;};
+      classList.add('uct-text-measure');const whole=largestPercent(fits);classList.remove('uct-text-measure');
+      // A word longer than the box may break.
+      percent=whole??largestPercent(fits)??MIN;show(percent);height=Math.max(height,sizer.offsetHeight+2*style.padding);
+    }
+    this.write(node,{...style,size:sizeOf(percent,this.base)});
+    if(height!==box.height)this.place(node,anchorRect(start.rect,{width:box.width,height},direction));
   }
   /** Size of the shown text; null when the card is not drawn or its box is the user's own. */
-  private measure(node:any){
+  private measure(node:any,lowest:number=this.editing.get(node)?.height??node.height){
     if(!node.unknownData.cdtText?.hug||!node.nodeEl?.isConnected)return null;
     const content=node.isEditing?this.frame(node)?.querySelector<HTMLElement>('.cm-content'):node.nodeEl.querySelector('.markdown-preview-sizer') as HTMLElement|null;
     if(!content?.offsetWidth||!content.offsetHeight)return null;
-    return {width:node.unknownData.cdtText.wrap?node.width:Math.ceil(content.offsetWidth)+4,height:Math.ceil(content.offsetHeight)};
+    const height=Math.ceil(content.offsetHeight);
+    // While typing, the box gives back only the height that this typing added.
+    return node.unknownData.cdtText.wrap?{width:node.width,height:Math.max(height,lowest)}:{width:Math.ceil(content.offsetWidth)+4,height};
   }
-  private fitBox(node:any){
-    const size=this.measure(node);
+  private fitBox(node:any,lowest?:number){
+    const size=this.measure(node,lowest);
     if(!size||(size.width===node.width&&size.height===node.height))return false;
     node.moveAndResize({x:node.x,y:node.y,...size});return true;
   }
@@ -271,21 +289,27 @@ export class TextTool{
     if(!this.owns(node)){if(this.painted.has(node))this.unpaint(node);return;}
     if(!this.painted.has(node))this.painted.set(node,this.adopt(view,node));
     this.applyStyle(node,this.style(view,node));
-    if(node.isEditing){if(!this.editing.has(node)){this.editing.set(node,{view,text:node.text});this.sessions.get(view)?.panel.open();}this.watchEditor(node);}
+    if(node.isEditing){if(!this.editing.has(node)){this.editing.set(node,{view,text:node.text,height:node.height});this.sessions.get(view)?.panel.open();}this.watchEditor(node);}
     else if(this.editing.has(node))this.finishEditing(node);
   }
   /** Cards whose editor may have just opened, loaded or closed. */
   refresh(view:any){for(const node of this.painted.keys())if(node.canvas===view.canvas&&(node.isEditing||this.editing.has(node)))this.paint(view,node);}
   private adopt(view:any,node:any){
     const tool=this,had=Object.hasOwn(node,'onResizePointerdown'),original=node.onResizePointerdown;
-    // A corner changes the % of the badge; the sides would need a second size, so they do nothing.
     const wrapped=function(this:any,event:PointerEvent,direction:string){
       if(!tool.owns(node))return original.call(this,event,direction);
       if(!event.isPrimary||event.button!==0)return;
       event.preventDefault();
-      if(/^(top|bottom)(left|right)$/.test(direction))tool.dragCorner(view,node,event,direction);
+      tool.dragBox(view,node,event,direction);
     };
     node.onResizePointerdown=wrapped;
+    // Obsidian's own fitting reads the card in a way that does not suit a text; here the height closes in on the text.
+    const hadFit=Object.hasOwn(node,'onResizeDblclick'),originalFit=node.onResizeDblclick;
+    const fitted=function(this:any,event:MouseEvent,direction:string){
+      if(!tool.owns(node))return originalFit.call(this,event,direction);
+      event.preventDefault();if(/^(top|bottom)$/.test(direction)&&!node.isEditing&&tool.fitBox(node,0))node.canvas.requestSave();
+    };
+    node.onResizeDblclick=fitted;
     // Undo and redo write the old data straight into the card.
     const hadData=Object.hasOwn(node,'setData'),originalData=node.setData;
     const withStyle=function(this:any,...args:any[]){
@@ -295,19 +319,20 @@ export class TextTool{
     };
     node.setData=withStyle;
     return ()=>{
+      if(node.onResizeDblclick===fitted){if(hadFit)node.onResizeDblclick=originalFit;else delete node.onResizeDblclick;}
       if(node.setData===withStyle){if(hadData)node.setData=originalData;else delete node.setData;}
       if(node.onResizePointerdown===wrapped){if(had)node.onResizePointerdown=original;else delete node.onResizePointerdown;}
     };
   }
   private unpaint(node:any){
     this.painted.get(node)?.();this.painted.delete(node);this.editing.delete(node);
-    node.nodeEl.classList.remove('uct-text','uct-text-hug','uct-text-wrap');for(const name of ['--uct-text-size','--uct-text-font','--uct-text-padding'])node.nodeEl.style.removeProperty(name);
+    node.nodeEl.classList.remove('uct-text','uct-text-hug','uct-text-wrap','uct-text-words');for(const name of ['--uct-text-size','--uct-text-font','--uct-text-padding'])node.nodeEl.style.removeProperty(name);
     this.frame(node)?.getElementById(STYLE_ID)?.remove();
   }
   private frame(node:any):Document|null{return node.contentEl?.querySelector('iframe')?.contentDocument??null;}
   private applyStyle(node:any,style:TextStyle){
     const font=style.fontFamily?JSON.stringify(style.fontFamily):'var(--font-text)',{classList,style:css}=node.nodeEl as HTMLElement;
-    classList.add('uct-text');classList.toggle('uct-text-hug',!!style.hug);classList.toggle('uct-text-wrap',!!style.wrap);
+    classList.add('uct-text');classList.toggle('uct-text-hug',!!style.hug);classList.toggle('uct-text-wrap',!!style.wrap);classList.toggle('uct-text-words',!!style.words);
     for(const [name,value] of [['--uct-text-size',style.size+'px'],['--uct-text-font',font],['--uct-text-padding',style.padding+'px']])if(css.getPropertyValue(name)!==value)css.setProperty(name,value);
     const frame=node.isEditing?this.frame(node):null;if(!frame?.head)return;
     let sheet=frame.getElementById(STYLE_ID);
@@ -326,16 +351,19 @@ export class TextTool{
     observer.observe(frame.querySelector('.cm-content')!);this.fitBox(node);
   }
   private finishEditing(node:any){
-    const {view,text}=this.editing.get(node)!;this.editing.delete(node);
+    const {view,text,height}=this.editing.get(node)!;this.editing.delete(node);
     const {canvas}=view;if(canvas.nodes.get(node.id)!==node)return;
     if(!String(node.text??'').trim()){canvas.removeNode(node);canvas.requestSave();return;}
     if(node.text===text&&!node.unknownData.cdtText.hug)return;
     // Blank ends show only in the editor, so the box would jump each time the editor opens or closes.
     if(node.unknownData.cdtText.hug&&/\s$/.test(node.text)){node.setText(node.text.trimEnd());canvas.requestSave();}
     // The preview is drawn a moment after the editor closes.
-    let tries=0;const settle=()=>{
+    let tries=0,last=rectOf(node);const settle=()=>{
       if(node.isEditing||canvas.nodes.get(node.id)!==node)return;
-      const changed=node.unknownData.cdtText.hug?this.fitBox(node):this.growBox(node);
+      // The user changed the box meanwhile.
+      if(node.width!==last.width||node.height!==last.height)return;
+      // Measured from the height before typing, as blank ends were taken off and the preview may still show the old text.
+      const changed=node.unknownData.cdtText.hug?this.fitBox(node,height):this.growBox(node);last=rectOf(node);
       if(changed)canvas.requestSave();
       if(++tries<4)window.setTimeout(settle,80);
     };
@@ -347,14 +375,15 @@ export class TextTool{
     const missing=preview.scrollHeight-preview.clientHeight;if(missing<=0)return false;
     node.moveAndResize({...rectOf(node),height:node.height+missing});return true;
   }
-  private dragCorner(view:any,node:any,event:PointerEvent,corner:string){
+  private dragBox(view:any,node:any,event:PointerEvent,direction:string){
     const {canvas}=view,win=node.nodeEl.ownerDocument.defaultView as Window,from=canvas.posFromEvt(event),{pointerId}=event;
+    if(node.isEditing)node.blur();
     canvas.selectOnly(node);
     const scale=new TextScale(this,view,[node]);
     const move=(pointer:PointerEvent)=>{
       if(pointer.pointerId!==pointerId)return;
       pointer.preventDefault();pointer.stopImmediatePropagation();
-      scale.setCorner(canvas.posFromEvt(pointer).x-from.x,corner);this.onScaled?.(view);
+      const to=canvas.posFromEvt(pointer);scale.setBox(to.x-from.x,to.y-from.y,direction);this.onScaled?.(view);
     };
     const stop=()=>{for(const [type,listener] of listeners)win.removeEventListener(type,listener as any,true);};
     const cancel=()=>{stop();scale.restore();this.onScaled?.(view);};
@@ -400,15 +429,18 @@ export class TextTool{
   }
 }
 
-function editorCss({size,hug,wrap,padding}:TextStyle,font:string){
+function editorCss({size,hug,wrap,words,padding}:TextStyle,font:string){
   const ink='#000000',darkInk='#ffffff';
   return `body{--uct-ink:${ink}}body.theme-dark{--uct-ink:${darkInk}}
 html,body,.view-content,.markdown-source-view,.cm-editor,.cm-scroller{background:transparent!important}html,body{margin:0!important}
 .markdown-source-view.mod-inside-iframe{--font-text-size:${size}px;--font-text:${font};--text-normal:var(--uct-ink);--h1-color:var(--uct-ink);--h2-color:var(--uct-ink);--h3-color:var(--uct-ink);--bold-color:var(--uct-ink);font-family:${font}!important;font-size:${size}px!important;padding:0!important}
 .markdown-source-view.mod-inside-iframe .cm-editor{height:auto!important;min-height:0!important;font-size:${size}px!important}
 .cm-content{padding:0!important;min-height:0!important}.cm-line{font-family:inherit}.cm-content,.cm-content span,.cm-line{color:var(--uct-ink)!important;caret-color:var(--uct-ink)!important}
-.cm-scroller{padding:0!important;overflow:${hug?'hidden':'auto'}!important}.cm-sizer{min-height:0!important;padding:0!important}
+.cm-scroller{padding:0!important;scrollbar-gutter:auto!important;overflow:${hug?'hidden':'auto'}!important}.cm-sizer{min-height:0!important;padding:0!important}
 `+(hug?`.cm-scroller,.cm-line{line-height:${LINE_HEIGHT}!important}`:'')
+    +(words?'.cm-content,.cm-line{word-break:keep-all!important;overflow-wrap:anywhere!important}':'')
+    // As in the preview, a space at the end of a line takes no room; otherwise the lines break earlier while editing.
+    +(hug&&wrap?'.cm-content.cm-lineWrapping{white-space:pre-wrap!important}':'')
     +(hug&&!wrap?`.cm-sizer,.cm-contentContainer{width:max-content!important;max-width:none!important}.cm-content.cm-lineWrapping{white-space:pre!important;width:max-content!important;max-width:none!important;flex-shrink:0!important}`:'')+(padding?'':'.cm-line{padding-block:0!important}.cm-line:not(.HyperMD-list-line){padding-inline:0!important}');
 }
 
