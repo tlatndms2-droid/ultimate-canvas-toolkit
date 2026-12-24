@@ -54,7 +54,7 @@ Node.js 22 이상과 pnpm에서 `pnpm install`, `pnpm build`, `pnpm check`, `pnp
 - [구현과 검증 기록](docs/uct/IMPLEMENTATION_PLAN.md)
 - [사용자 확인 체크리스트](docs/uct/USER_CHECKLIST.md)
 
-현재 버전은 0.6.0입니다. 기존 모든 기능의 모든 분기를 검증한 것은 아니며 검증 범위는 구현 기록에 구분했습니다. Image Copy의 파일 클립보드 기능은 Windows 전용입니다.
+현재 버전은 0.6.1입니다. 기존 모든 기능의 모든 분기를 검증한 것은 아니며 검증 범위는 구현 기록에 구분했습니다. Image Copy의 파일 클립보드 기능은 Windows 전용입니다.
 
 ## 화면과 조작
 

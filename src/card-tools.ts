@@ -186,6 +186,16 @@ function resizeAfterEditing(node:any){
   if(setNodeHeight(node,measuredHeight(rendered,el=>el.clientHeight)))node.canvas?.requestSave();
 }
 
+const FILE_REFRESH_MS=300;
+/** The quick editor writes into a card that is not being edited, so fit it once its new text is drawn. A note is read again a moment after it is saved, hence the second pass. */
+function resizeAfterQuickEditor({id,canvas}:any){
+  const fit=()=>{
+    const node=canvas?.nodes?.get(id);if(!canAutoResize(node))return;
+    node.child?.previewMode?.renderer?.onRendered?.(()=>{if(canvas.nodes.get(id)===node&&!node.isEditing)resizeAfterEditing(node);});
+  };
+  fit();window.setTimeout(fit,FILE_REFRESH_MS);
+}
+
 export function watchEditingState(host:Plugin,node:any){
   const proto=Object.getPrototypeOf(node);if(!proto||proto.__uctAutoResize)return;
   const original=proto.setIsEditing;if(typeof original!=='function')return;
@@ -278,6 +288,7 @@ export function registerCardTools(host:Host){
   host.addCommand({id:'encapsulate-selection',name:'Encapsulate selection',checkCallback:checking=>{const c=activeCanvas(host);if(!c||!c.selection?.size||hasPortalCard(c))return false;if(!checking)runEncapsulate(host,c);return true;}});
 
   host.addCommand({id:'card-auto-resize',name:'선택한 카드 auto resize 켜기/끄기',hotkeys:[{modifiers:['Alt'],key:'r'}],checkCallback:checking=>{const c=activeCanvas(host);if(!c||!autoResizeNodes(c).length)return false;if(!checking)switchAutoResize(host,c);return true;}});
+  host.modules.editor.editorManager.uctClosed=resizeAfterQuickEditor;
   host.modules.mindmap.uctAutoResize={isDefaultKey:()=>host.usesDefaultHotkey('card-auto-resize'),toggle:()=>{const c=activeCanvas(host);if(c)switchAutoResize(host,c);}};
 
   host.registerEvent(workspace.on('canvas:selection-menu' as any,(menu:Menu,canvas:any)=>{
