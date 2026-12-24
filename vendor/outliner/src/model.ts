@@ -93,6 +93,21 @@ export function sorted(nodes:CanvasNode[],s:CanvasState,settings:Settings,parent
 }
 /** Shown in the Outliner whether or not the user registered it. */
 export const alwaysListed=(n:CanvasNode)=>n.type==='group'||!!n.uctLabel||(n.canvasPortalRef as {role?:string}|undefined)?.role==='entry';
+/** The normal list leaves portals to the portal view. Their registration and Collection places stay saved. */
+export const withoutPortals=(doc:CanvasDocument):CanvasDocument=>({...doc,nodes:doc.nodes.filter(n=>!n.canvasPortalRef)});
+/** Put a new order in place without forgetting saved items that are not on screen, such as portals. */
+export const keepHidden=(shown:string[],saved:string[]=[])=>[...shown,...saved.filter(id=>!shown.includes(id))];
+/** The Groups and Collections that must be open for these items to be seen. */
+export function pathTo(doc:CanvasDocument,s:CanvasState,ids:string[]):string[]{
+  const {parents}=hierarchy(doc,s),open=new Set<string>();
+  for(const id of ids){
+    let top=id,group=parents.get(id);while(group&&!open.has(group)){open.add(group);top=group;group=parents.get(group);}
+    if(group)continue;
+    let owner=s.collections.find(c=>c.refs.some(r=>r.kind==='node'&&r.id===top));
+    while(owner&&!open.has(owner.id)){open.add(owner.id);const parent=owner.parent;owner=s.collections.find(c=>c.id===parent);}
+  }
+  return [...open];
+}
 export function register(s:CanvasState,ids:string[]){s.registered=[...new Set([...s.registered,...ids])];}
 export function unregister(s:CanvasState,id:string){s.registered=s.registered.filter(x=>x!==id);for(const c of s.collections){c.refs=c.refs.filter(x=>x.kind!=='node'||x.id!==id);setHeld(c,(c.held??[]).filter(x=>x!==id));}}
 function setHeld(c:Collection,ids:string[]){if(ids.length)c.held=ids;else delete c.held;}
