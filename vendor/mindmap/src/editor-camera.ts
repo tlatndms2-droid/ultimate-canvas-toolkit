@@ -18,7 +18,7 @@ export class EditorCamera {
    const wrapper=function(this:any,...args:any[]){
     const entering=!this.isEditing,zoom=c.zoom;
     const result=original.apply(this,args);
-    if(entering&&this.isEditing&&controller.host.settings.autoFocusOnEdit!==false)controller.begin(c,this,zoom);
+    if(entering&&this.isEditing&&controller.host.settings.autoFocusOnEdit!==false&&!(controller.host as any).uctKeepView?.(this))controller.begin(c,this,zoom);
     return result;
    };
    n.startEditing=wrapper;

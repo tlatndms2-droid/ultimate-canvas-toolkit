@@ -14,7 +14,7 @@ const CARD_TOOLS_SECTION='uct-card-tools'; // groups these items in the right-cl
 const placeUctSections=(menu:Menu)=>(menu as any).addSections?.(['uct-outliner',CARD_TOOLS_SECTION]);
 const EDITING_CONFLICT='Exit card editing before modifying the Canvas';
 
-interface Host extends Plugin {canvasView():any;metadata(path:string,id:string,view:any):any;spaceKey(path:string,view:any):string;palette:any;canvasRuntime:{changed(view:any,kind:'metadata',ids:string[]):void}}
+interface Host extends Plugin {textTool?:{fontButton(canvas:any):HTMLElement|null};canvasView():any;metadata(path:string,id:string,view:any):any;spaceKey(path:string,view:any):string;palette:any;canvasRuntime:{changed(view:any,kind:'metadata',ids:string[]):void}}
 
 const isEditing=(node:any)=>Boolean(node?.isEditing);
 const selectionOf=(canvas:any):any[]=>canvas?.selection?[...canvas.selection].filter((n:any)=>canvas.nodes?.has(n.id)):[];
@@ -155,7 +155,7 @@ class SplitCardModal extends Modal {
 }
 
 // ---- Advanced Canvas: Auto resize node ----
-const isAutoResizeNodeType=(data:any)=>data?.type==='text'||(data?.type==='file'&&String(data.file).endsWith('.md'));
+const isAutoResizeNodeType=(data:any)=>data?.type==='text'&&!data.cdtText?.hug||(data?.type==='file'&&String(data.file).endsWith('.md'));
 const canAutoResize=(node:any)=>{const data=node?.getData?.();return isAutoResizeNodeType(data)&&Boolean(data.dynamicHeight);};
 
 function measuredHeight(el:Element|null|undefined,read:(el:HTMLElement)=>number){
@@ -231,6 +231,8 @@ function decorateToolbar(host:Host,canvas:any){
   if(!selectionOf(canvas).length)return;
   const resize=autoResizeButton(host,canvas);if(resize)menuEl.insertBefore(resize,anchor);
   const height=autoHeightButton(canvas);if(height)menuEl.insertBefore(height,anchor);
+  menuEl.querySelector('.uct-text-font')?.remove();
+  const font=host.textTool?.fontButton(canvas);if(font)menuEl.insertBefore(font,anchor);
 }
 
 // Obsidian rebuilds the selection toolbar in menu.render(); add the buttons right after it,

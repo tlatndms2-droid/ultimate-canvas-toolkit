@@ -8,4 +8,5 @@ export function renderCanvasOptions(host:HTMLElement,options:CanvasOptionStore){
     input.setAttribute('aria-label','글자 크기 드래그 스냅');
     input.addEventListener('change',()=>{const snap=clampSnap(input.value);input.value=String(snap);void options.set({snap});});
   });
+  new Setting(host).setName('텍스트 도구').setDesc('캔버스 아래 T 버튼(단축키 T)을 누르고 드래그하면 배경과 테두리가 없는 글이 됩니다. 꺼도 이미 만든 글은 그대로 보입니다.').addToggle(toggle=>toggle.setValue(options.values.textTool).onChange(textTool=>void options.set({textTool})));
 }

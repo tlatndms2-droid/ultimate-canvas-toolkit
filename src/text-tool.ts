@@ -1,0 +1,339 @@
+import {FuzzySuggestModal,Notice,setIcon,setTooltip,type App,type Plugin} from 'obsidian';
+import {LINE_HEIGHT,anchorRect,cornerPercent,draggedPercent,isTextData,newStyle,percentOf,readStyle,sizeOf,type Rect,type TextStyle} from './text-model';
+import {newCardScale} from './canvas-options-model';
+import type {CanvasOptionStore} from './canvas-options';
+import {BASE,type FontState} from './card-font-model';
+import {installedFonts} from './composition';
+
+// Canvas Text Tool 0.1.0 (tlatndms2-droid/obsidian-canvas-text-tool), moved into UCT: transparent text without a
+// border, made with the T button. Its cards (`cdtText`) are read and written in the same form. What differs:
+// - The size is the % of the card badge and nothing else. The original searched for a size that fits the box, so the
+//   text changed size when typing ended; here the box follows the text.
+// - There is no side panel. The size is on the badge and the font is a button in the selection toolbar.
+
+const ORIGINAL_ID='canvas-text-tool',STYLE_ID='uct-text-style',FONT_BUTTON_CLASS='uct-text-font';
+const CONTROLS='.canvas-card-menu,.canvas-controls,.canvas-menu,.uct-size-popover,.cdt-toolbar,.cdt-panel,.cdt-layers,.cdt-history';
+interface Host extends Plugin{options:CanvasOptionStore;canvasRuntime:any;canvasView():any;usesDefaultHotkey(command:string):boolean}
+interface LegacySizes{state(key:string|null):FontState;drop(key:string):void}
+/** `saved` is what the card holds, `style` what is shown; they differ only while an old card font size applies. */
+interface Start{node:any;percent:number;saved:any;style:TextStyle;rect:Rect}
+
+export const isText=(node:any)=>isTextData({type:node?.getData?.().type,cdtText:node?.unknownData?.cdtText});
+const rectOf=(node:any):Rect=>({x:node.x,y:node.y,width:node.width,height:node.height});
+
+/** One size change of one or more texts: preview any number of times, then keep or take back. */
+export class TextScale{
+  private starts:Start[];
+  constructor(private tool:TextTool,private view:any,nodes:any[]){
+    this.starts=nodes.map(node=>({node,percent:tool.percent(view,node),saved:node.unknownData.cdtText,style:tool.style(view,node),rect:rectOf(node)}));
+  }
+  get count(){return this.starts.length;}
+  set(percent:number){for(const start of this.starts)this.tool.resize(start.node,start,percent);}
+  setCorner(dx:number,corner:string){
+    for(const start of this.starts)this.tool.resize(start.node,start,cornerPercent(start.percent,start.rect.width,dx,corner),corner);
+  }
+  restore(){
+    for(const start of this.starts)this.tool.restore(start.node,start);
+  }
+  commit(){
+    const changed=this.starts.filter(({node,percent})=>this.tool.percent(this.view,node)!==percent);
+    if(!changed.length)return;
+    for(const {node} of changed)this.tool.dropLegacy(this.view,node);
+    this.view.canvas.requestSave();
+  }
+}
+
+class FontModal extends FuzzySuggestModal<string>{
+  constructor(app:App,private fonts:string[],private choose:(font:string)=>void){super(app);this.setPlaceholder('폰트 검색');}
+  getItems(){return ['',...this.fonts];}
+  getItemText(font:string){return font||'Obsidian 기본';}
+  renderSuggestion(match:any,el:HTMLElement){super.renderSuggestion(match,el);if(match.item)el.style.fontFamily=JSON.stringify(match.item);}
+  onChooseItem(font:string){this.choose(font);}
+}
+
+/** The T button and the drag that makes a text, for one Canvas tab. */
+class TextSession{
+  armed=false;private button:HTMLElement|null=null;private band:HTMLElement|null=null;private stopDrag:(()=>void)|null=null;private restoreLayer=()=>{};
+  private down=(event:PointerEvent)=>this.start(event);
+  private escape=(event:KeyboardEvent)=>{if(event.key==='Escape'&&(this.armed||this.stopDrag)&&!event.isComposing){event.preventDefault();event.stopImmediatePropagation();this.disarm();}};
+  constructor(private tool:TextTool,public view:any){
+    view.canvas.wrapperEl.addEventListener('pointerdown',this.down,true);
+    this.win.addEventListener('keydown',this.escape,true);
+    // The handles are shared by all cards. On a text only the corners work, so the sides step back.
+    const layer=view.canvas.nodeInteractionLayer,original=layer?.setTarget;
+    if(!original)return;
+    const wrapped=function(this:any,target:any){const result=original.call(this,target);layer.interactionEl.classList.toggle('uct-text-handles',!!target&&tool.owns(target));return result;};
+    layer.setTarget=wrapped;this.restoreLayer=()=>{if(layer.setTarget===wrapped)delete layer.setTarget;layer.interactionEl.classList.remove('uct-text-handles');};
+  }
+  private get canvas(){return this.view.canvas;}
+  private get win(){return this.canvas.wrapperEl.ownerDocument.defaultView as Window;}
+  sync(){
+    const wanted=this.tool.enabled&&!this.canvas.readonly;
+    if(!wanted){this.disarm();this.button?.remove();this.button=null;return;}
+    if(this.button?.isConnected||!this.canvas.cardMenuEl)return;
+    const button=this.button=this.canvas.cardMenuEl.createDiv({cls:'canvas-card-menu-button uct-text-button',attr:{role:'button',tabindex:'0','aria-pressed':'false'}}) as HTMLElement;
+    setIcon(button,'type');setTooltip(button,'텍스트 만들기 (T) · 누른 뒤 캔버스에서 드래그',{placement:'top'});
+    button.addEventListener('click',()=>this.toggle());
+    button.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();event.stopPropagation();this.toggle();}});
+  }
+  toggle(){if(this.armed)this.disarm();else this.arm();}
+  private arm(){
+    if(this.canvas.readonly)return;
+    // The drawing tool bar leaves its drawing mode when it hears this, as it did for the original plugin.
+    this.canvas.wrapperEl.dispatchEvent(new CustomEvent('canvas-text-tool:activate',{bubbles:true}));
+    this.armed=true;this.show();
+  }
+  private show(){this.button?.setAttribute('aria-pressed',String(this.armed));this.canvas.wrapperEl.classList.toggle('uct-text-armed',this.armed);}
+  disarm(){this.armed=false;this.stopDrag?.();this.show();}
+  private start(event:PointerEvent){
+    const {canvas,win}=this;
+    if(!this.armed||event.button!==0||!event.isPrimary||canvas.isHoldingSpace||(event.target as HTMLElement).closest(CONTROLS))return;
+    event.preventDefault();event.stopImmediatePropagation();
+    for(const node of canvas.nodes.values())if(node.isEditing)node.blur();
+    canvas.deselectAll();
+    const from=canvas.posFromEvt(event),wrapper=canvas.wrapperEl.getBoundingClientRect(),{pointerId,clientX,clientY}=event;
+    const band=this.band=canvas.wrapperEl.createDiv({cls:'uct-text-band'}) as HTMLElement;
+    let to=from,percent=this.tool.usualPercent;
+    const move=(pointer:PointerEvent)=>{
+      if(pointer.pointerId!==pointerId)return;
+      pointer.preventDefault();pointer.stopImmediatePropagation();
+      to=canvas.posFromEvt(pointer);percent=draggedPercent(Math.abs(to.y-from.y),canvas.scale,this.tool.base,this.tool.usualPercent);
+      Object.assign(band.style,{left:Math.min(clientX,pointer.clientX)-wrapper.left+'px',top:Math.min(clientY,pointer.clientY)-wrapper.top+'px',width:Math.abs(pointer.clientX-clientX)+'px',height:Math.abs(pointer.clientY-clientY)+'px',fontSize:sizeOf(percent,this.tool.base)*canvas.scale+'px'});
+      band.setText(`가 ${percent}%`);
+    };
+    const end=(pointer:PointerEvent)=>{
+      if(pointer.pointerId!==pointerId)return;
+      move(pointer);this.disarm();
+      this.tool.create(this.view,{x:Math.min(from.x,to.x),y:Math.min(from.y,to.y)},percent);
+    };
+    const cancel=()=>this.disarm();
+    win.addEventListener('pointermove',move,true);win.addEventListener('pointerup',end,true);win.addEventListener('pointercancel',cancel,true);
+    this.stopDrag=()=>{
+      this.stopDrag=null;band.remove();this.band=null;
+      win.removeEventListener('pointermove',move,true);win.removeEventListener('pointerup',end,true);win.removeEventListener('pointercancel',cancel,true);
+    };
+  }
+  destroy(){this.disarm();this.restoreLayer();this.button?.remove();this.canvas.wrapperEl.removeEventListener('pointerdown',this.down,true);this.win.removeEventListener('keydown',this.escape,true);}
+}
+
+export class TextTool{
+  private sessions=new Map<any,TextSession>();private painted=new Map<any,()=>void>();private editing=new Map<any,{view:any;text:string}>();
+  private frames=new WeakSet<Document>();private resized=new WeakSet<any>();private noticeShown=false;private wasOriginalOn=false;
+  legacy:LegacySizes|null=null;
+  constructor(private host:Host){}
+  /** The original plugin draws the same cards. UCT rests while it is on, so nothing is drawn or resized twice. */
+  get originalOn(){return !!(this.host.app as any).plugins?.enabledPlugins?.has(ORIGINAL_ID);}
+  get enabled(){return this.host.options.values.textTool&&!this.originalOn;}
+  get base(){return parseFloat(getComputedStyle(document.body).getPropertyValue('--font-text-size'))||16;}
+  get usualPercent(){return newCardScale(this.host.options.values);}
+  owns(node:any){return !this.originalOn&&isText(node);}
+
+  get originalChanged(){return this.originalOn!==this.wasOriginalOn;}
+
+  sync(){
+    const original=this.originalOn;
+    if(original&&!this.noticeShown&&this.host.options.values.textTool){this.noticeShown=true;new Notice('Canvas Text Tool 플러그인이 켜져 있어 UCT 텍스트 도구는 쉽니다. Canvas Text Tool을 끄면 UCT가 이어받습니다.');}
+    if(original)for(const node of [...this.painted.keys()])this.unpaint(node);
+    const views=new Set<any>(this.host.canvasRuntime.all());
+    for(const [view,session] of this.sessions)if(!views.has(view)){session.destroy();this.sessions.delete(view);}
+    for(const view of views){if(!this.sessions.has(view))this.sessions.set(view,new TextSession(this,view));this.sessions.get(view)!.sync();}
+    if(original!==this.wasOriginalOn){this.wasOriginalOn=original;this.onTakeOver?.();}
+  }
+  /** T is a plain letter, so it only counts while the Canvas itself has the keyboard. */
+  canStart(view:any){
+    const active=document.activeElement;
+    return this.enabled&&!!view&&this.sessions.has(view)&&!view.canvas.readonly&&this.host.app.workspace.activeLeaf?.view===view
+      &&!active?.closest('input,textarea,select,[contenteditable=true],.modal,.menu,iframe')&&![...view.canvas.nodes.values()].some((node:any)=>node.isEditing);
+  }
+  toggle(view:any){this.sessions.get(view)?.toggle();}
+
+  private legacyKey(view:any,node:any){return JSON.stringify([view.file?.path,node.id]);}
+  /** Before the merge a text could also have a card font size, and that one was shown. */
+  private legacyScale(view:any,node:any){if(this.resized.has(node))return null;const state=this.legacy?.state(this.legacyKey(view,node));return state&&state.scale!==BASE?state.scale:null;}
+  dropLegacy(view:any,node:any){this.legacy?.drop(this.legacyKey(view,node));}
+  style(view:any,node:any):TextStyle{
+    const style=readStyle(node.unknownData.cdtText),scale=this.legacyScale(view,node);
+    return scale===null?style:{...style,size:sizeOf(scale,this.base)};
+  }
+  percent(view:any,node:any){
+    return this.legacyScale(view,node)??percentOf(readStyle(node.unknownData.cdtText).size,this.base);
+  }
+  private write(node:any,style:TextStyle){node.unknownData.cdtText={...style};this.applyStyle(node,style);}
+  /** Back to how a size change found the card. */
+  restore(node:any,start:Start){this.resized.delete(node);this.write(node,start.saved);this.applyStyle(node,start.style);node.moveAndResize(start.rect);}
+
+  resize(node:any,start:Start,percent:number,corner='bottomright'){
+    if(percent===start.percent){this.restore(node,start);return;}
+    this.resized.add(node);this.write(node,{...start.style,size:sizeOf(percent,this.base),autoFit:false});
+    const ratio=percent/start.percent,scaled={width:start.rect.width*ratio,height:start.rect.height*ratio};
+    node.moveAndResize(anchorRect(start.rect,this.measure(node)??scaled,corner));
+  }
+  /** Size of the shown text; null when the card is not drawn or its box is the user's own. */
+  private measure(node:any){
+    if(!node.unknownData.cdtText?.hug||!node.nodeEl?.isConnected)return null;
+    const content=node.isEditing?this.frame(node)?.querySelector<HTMLElement>('.cm-content'):node.nodeEl.querySelector('.markdown-preview-sizer') as HTMLElement|null;
+    if(!content?.offsetWidth||!content.offsetHeight)return null;
+    return {width:Math.ceil(content.offsetWidth)+4,height:Math.ceil(content.offsetHeight)};
+  }
+  private fitBox(node:any){
+    const size=this.measure(node);
+    if(!size||(size.width===node.width&&size.height===node.height))return false;
+    node.moveAndResize({x:node.x,y:node.y,...size});return true;
+  }
+
+  create(view:any,at:{x:number;y:number},percent:number){
+    const {canvas}=view,size=sizeOf(percent,this.base),height=Math.round(size*LINE_HEIGHT);
+    const node=canvas.createTextNode({pos:at,size:{width:Math.max(12,Math.round(size)),height},text:'',save:false,focus:false});
+    node.unknownData.cdtText=newStyle(size,this.host.options.values.textFont);
+    node.attach();node.render();this.paint(view,node);
+    canvas.selectOnly(node);node.startEditing();
+  }
+
+  /** Called whenever the card font module looks at a card, which is also when Obsidian draws or edits it. */
+  paint(view:any,node:any){
+    if(!this.owns(node)){if(this.painted.has(node))this.unpaint(node);return;}
+    if(!this.painted.has(node))this.painted.set(node,this.adopt(view,node));
+    this.applyStyle(node,this.style(view,node));
+    if(node.isEditing){if(!this.editing.has(node))this.editing.set(node,{view,text:node.text});this.watchEditor(node);}
+    else if(this.editing.has(node))this.finishEditing(node);
+  }
+  /** Cards whose editor may have just opened, loaded or closed. */
+  refresh(view:any){for(const node of this.painted.keys())if(node.canvas===view.canvas&&(node.isEditing||this.editing.has(node)))this.paint(view,node);}
+  private adopt(view:any,node:any){
+    const tool=this,had=Object.hasOwn(node,'onResizePointerdown'),original=node.onResizePointerdown;
+    // A corner changes the % of the badge; the sides would need a second size, so they do nothing.
+    const wrapped=function(this:any,event:PointerEvent,direction:string){
+      if(!tool.owns(node))return original.call(this,event,direction);
+      if(!event.isPrimary||event.button!==0)return;
+      event.preventDefault();
+      if(/^(top|bottom)(left|right)$/.test(direction))tool.dragCorner(view,node,event,direction);
+    };
+    node.onResizePointerdown=wrapped;
+    // Undo and redo write the old data straight into the card.
+    const hadData=Object.hasOwn(node,'setData'),originalData=node.setData;
+    const withStyle=function(this:any,...args:any[]){
+      const result=originalData.apply(this,args);
+      if(tool.painted.has(node)&&tool.owns(node)){tool.applyStyle(node,tool.style(view,node));tool.onScaled?.(view);}
+      return result;
+    };
+    node.setData=withStyle;
+    return ()=>{
+      if(node.setData===withStyle){if(hadData)node.setData=originalData;else delete node.setData;}
+      if(node.onResizePointerdown===wrapped){if(had)node.onResizePointerdown=original;else delete node.onResizePointerdown;}
+    };
+  }
+  private unpaint(node:any){
+    this.painted.get(node)?.();this.painted.delete(node);this.editing.delete(node);
+    node.nodeEl.classList.remove('uct-text','uct-text-hug');for(const name of ['--uct-text-size','--uct-text-font','--uct-text-padding'])node.nodeEl.style.removeProperty(name);
+    this.frame(node)?.getElementById(STYLE_ID)?.remove();
+  }
+  private frame(node:any):Document|null{return node.contentEl?.querySelector('iframe')?.contentDocument??null;}
+  private applyStyle(node:any,style:TextStyle){
+    const font=style.fontFamily?JSON.stringify(style.fontFamily):'var(--font-text)',{classList,style:css}=node.nodeEl as HTMLElement;
+    classList.add('uct-text');classList.toggle('uct-text-hug',!!style.hug);
+    for(const [name,value] of [['--uct-text-size',style.size+'px'],['--uct-text-font',font],['--uct-text-padding',style.padding+'px']])if(css.getPropertyValue(name)!==value)css.setProperty(name,value);
+    const frame=node.isEditing?this.frame(node):null;if(!frame?.head)return;
+    let sheet=frame.getElementById(STYLE_ID);
+    if(!sheet){sheet=frame.createElement('style');sheet.id=STYLE_ID;frame.head.append(sheet);}
+    const text=editorCss(style,font);if(sheet.textContent!==text)sheet.textContent=text;
+  }
+  private watchEditor(node:any){
+    const frame=this.frame(node);if(!frame?.querySelector('.cm-content')||this.frames.has(frame))return;
+    this.frames.add(frame);
+    frame.addEventListener('keydown',event=>{
+      if(event.isComposing||event.key!=='Escape')return;
+      event.preventDefault();event.stopImmediatePropagation();node.blur();node.canvas.wrapperEl.focus();
+    },true);
+    // The box follows the text while it is typed, so nothing changes when typing ends.
+    const observer=new (frame.defaultView as any).ResizeObserver(()=>{if(node.isEditing)this.fitBox(node);});
+    observer.observe(frame.querySelector('.cm-content')!);this.fitBox(node);
+  }
+  private finishEditing(node:any){
+    const {view,text}=this.editing.get(node)!;this.editing.delete(node);
+    const {canvas}=view;if(canvas.nodes.get(node.id)!==node)return;
+    if(!String(node.text??'').trim()){canvas.removeNode(node);canvas.requestSave();return;}
+    if(node.text===text&&!node.unknownData.cdtText.hug)return;
+    // The preview is drawn a moment after the editor closes.
+    let tries=0;const settle=()=>{
+      if(node.isEditing||canvas.nodes.get(node.id)!==node)return;
+      const changed=node.unknownData.cdtText.hug?this.fitBox(node):this.growBox(node);
+      if(changed)canvas.requestSave();
+      if(++tries<4)window.setTimeout(settle,80);
+    };
+    window.setTimeout(settle,20);
+  }
+  /** Text from the original plugin keeps the box the user made, and the box only grows when the text no longer fits. */
+  private growBox(node:any){
+    const preview=node.nodeEl.querySelector('.markdown-preview-view') as HTMLElement|null;if(!preview?.clientHeight)return false;
+    const missing=preview.scrollHeight-preview.clientHeight;if(missing<=0)return false;
+    node.moveAndResize({...rectOf(node),height:node.height+missing});return true;
+  }
+  private dragCorner(view:any,node:any,event:PointerEvent,corner:string){
+    const {canvas}=view,win=node.nodeEl.ownerDocument.defaultView as Window,from=canvas.posFromEvt(event),{pointerId}=event;
+    canvas.selectOnly(node);
+    const scale=new TextScale(this,view,[node]);
+    const move=(pointer:PointerEvent)=>{
+      if(pointer.pointerId!==pointerId)return;
+      pointer.preventDefault();pointer.stopImmediatePropagation();
+      scale.setCorner(canvas.posFromEvt(pointer).x-from.x,corner);this.onScaled?.(view);
+    };
+    const stop=()=>{for(const [type,listener] of listeners)win.removeEventListener(type,listener as any,true);};
+    const cancel=()=>{stop();scale.restore();this.onScaled?.(view);};
+    const listeners:[string,any][]=[['pointermove',move],['pointerup',(pointer:PointerEvent)=>{if(pointer.pointerId!==pointerId)return;move(pointer);stop();scale.commit();}],['pointercancel',cancel],
+      ['keydown',(key:KeyboardEvent)=>{if(key.key==='Escape'){key.preventDefault();key.stopImmediatePropagation();cancel();}}]];
+    for(const [type,listener] of listeners)win.addEventListener(type,listener,true);
+  }
+  /** Asks for every card to be looked at again after the original plugin was switched on or off. */
+  onTakeOver:(()=>void)|null=null;
+  /** Lets the badge show the new number. */
+  onScaled:((view:any)=>void)|null=null;
+
+  /** Font button for the selection toolbar, only when every selected card is a text. */
+  fontButton(canvas:any){
+    const nodes=[...canvas.selection];
+    if(canvas.readonly||!nodes.length||!nodes.every(node=>this.owns(node)))return null;
+    const button=activeDocument.createElement('button');button.className='clickable-icon '+FONT_BUTTON_CLASS;setIcon(button,'case-sensitive');setTooltip(button,'폰트',{placement:'top'});
+    button.addEventListener('click',()=>void this.chooseFont(canvas,nodes));
+    return button;
+  }
+  private async chooseFont(canvas:any,nodes:any[]){
+    const fonts=await installedFonts();
+    if(!fonts.length){new Notice('설치된 폰트 목록을 읽지 못했습니다.');return;}
+    new FontModal(this.host.app,fonts,font=>{
+      for(const node of nodes){if(canvas.nodes.get(node.id)!==node)continue;const style={...readStyle(node.unknownData.cdtText),fontFamily:font};node.unknownData.cdtText=style;this.applyStyle(node,this.style(canvas.view,node));this.fitBox(node);}
+      canvas.requestSave();
+      // The next text starts with the font used last, as in the original plugin.
+      void this.host.options.set({textFont:font});
+    }).open();
+  }
+  destroy(){
+    for(const session of this.sessions.values())session.destroy();this.sessions.clear();
+    for(const [node] of this.editing)if(node.isEditing&&!String(node.text??'').trim()&&!node.getData().text){node.blur();node.canvas.removeNode(node);}
+    for(const node of [...this.painted.keys()])this.unpaint(node);
+  }
+}
+
+function editorCss({size,hug,padding}:TextStyle,font:string){
+  const ink='#000000',darkInk='#ffffff';
+  return `body{--uct-ink:${ink}}body.theme-dark{--uct-ink:${darkInk}}
+html,body,.view-content,.markdown-source-view,.cm-editor,.cm-scroller{background:transparent!important}html,body{margin:0!important}
+.markdown-source-view.mod-inside-iframe{--font-text-size:${size}px;--font-text:${font};--text-normal:var(--uct-ink);--h1-color:var(--uct-ink);--h2-color:var(--uct-ink);--h3-color:var(--uct-ink);--bold-color:var(--uct-ink);font-family:${font}!important;font-size:${size}px!important;padding:0!important}
+.markdown-source-view.mod-inside-iframe .cm-editor{height:auto!important;min-height:0!important;font-size:${size}px!important}
+.cm-content{padding:0!important;min-height:0!important}.cm-line{font-family:inherit}.cm-content,.cm-content span,.cm-line{color:var(--uct-ink)!important;caret-color:var(--uct-ink)!important}
+.cm-scroller{padding:0!important;overflow:${hug?'hidden':'auto'}!important}.cm-sizer{min-height:0!important;padding:0!important}
+`+(hug?`.cm-sizer,.cm-contentContainer{width:max-content!important;max-width:none!important}.cm-scroller,.cm-line{line-height:${LINE_HEIGHT}!important}.cm-content.cm-lineWrapping{white-space:pre!important;width:max-content!important;max-width:none!important;flex-shrink:0!important}`:'')+(padding?'':'.cm-line{padding:0!important}');
+}
+
+export function registerTextTool(host:Host){
+  const tool=new TextTool(host),{workspace}=host.app,sync=()=>tool.sync();
+  workspace.onLayoutReady(sync);
+  for(const event of ['layout-change','file-open','active-leaf-change'])host.registerEvent(workspace.on(event as any,sync));
+  host.register(host.options.onChange(sync));
+  // Obsidian does not announce that a plugin was switched on or off.
+  host.registerInterval(window.setInterval(()=>{if(tool.originalChanged)sync();},1000));
+  host.addCommand({id:'create-text',name:'텍스트 만들기',hotkeys:[{modifiers:[],key:'t'}],checkCallback:checking=>{
+    const view=host.canvasView();if(!tool.canStart(view))return false;if(!checking)tool.toggle(view);return true;
+  }});
+  host.register(()=>tool.destroy());
+  return tool;
+}

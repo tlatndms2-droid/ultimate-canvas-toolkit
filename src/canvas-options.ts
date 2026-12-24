@@ -9,7 +9,12 @@ export class CanvasOptionStore{
   private listeners=new Set<()=>void>();
   constructor(private host:Host){}
   private get file(){return this.host.rootDir+'/canvas-options.json';}
-  async load(){this.values=readOptions(await this.host.readJSON(this.file));}
+  async load(){
+    const saved=await this.host.readJSON(this.file);
+    // First start: go on with the font last used in Canvas Text Tool. Its own file is left as it is.
+    const original=saved?null:await this.host.readJSON(this.host.app.vault.configDir+'/plugins/canvas-text-tool/data.json').catch(()=>null);
+    this.values=readOptions(saved??{textFont:original?.textStyle?.fontFamily});
+  }
   async set(change:Partial<CanvasOptions>){
     this.values=readOptions({...this.values,...change});
     for(const listener of this.listeners)listener();

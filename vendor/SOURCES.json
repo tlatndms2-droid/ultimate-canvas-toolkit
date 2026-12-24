@@ -33,5 +33,10 @@
     "module": "visibility",
     "commit": "fe3a3bd6178a968f8ba544ab3b467e92254c1fe6",
     "source": "reference/snapshots/obsidian-canvas-visibility"
+  },
+  {
+    "module": "text-tool",
+    "commit": "bc1b8c68b1b1c5296a489cfd252ec945054cf647",
+    "source": "obsidian canvas text tool"
   }
 ]

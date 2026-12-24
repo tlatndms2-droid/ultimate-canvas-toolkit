@@ -227,3 +227,21 @@ textarea.uct-caption-input{height:auto;min-height:0;resize:none}
 .uct-size-popover{position:absolute;z-index:var(--layer-popover);width:250px;padding:12px;background:var(--background-primary);color:var(--text-normal);border:1px solid var(--background-modifier-border);border-radius:8px;box-shadow:var(--shadow-s);font-size:var(--font-ui-small)}
 .uct-size-popover__switch{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
 .uct-size-popover__value{display:flex;align-items:center;gap:8px}.uct-size-popover__value input[type=range]{flex:1;min-width:0}.uct-size-popover__value input[type=number]{width:62px}
+
+/* Text tool: transparent text without a border, as in Canvas Text Tool 0.1.0 */
+.uct-text{--uct-ink:#000000}.theme-dark .uct-text{--uct-ink:#ffffff}
+.uct-text .canvas-node-container{background:transparent!important;border:0!important;border-radius:0!important;box-shadow:none}
+.uct-text.is-selected .canvas-node-container,.uct-text.is-focused .canvas-node-container{outline:2px solid var(--interactive-accent)}
+.uct-text .canvas-node-content{padding:var(--uct-text-padding)!important}
+.uct-text .canvas-node-content .markdown-preview-view,.uct-text .canvas-node-content.ccf-scaled .markdown-preview-view{padding:0!important;overflow:auto!important;scrollbar-gutter:auto;background:transparent;color:var(--uct-ink);font-family:var(--uct-text-font);font-size:var(--uct-text-size);--font-text:var(--uct-text-font);--font-text-size:var(--uct-text-size);--text-normal:var(--uct-ink);--h1-color:var(--uct-ink);--h2-color:var(--uct-ink);--h3-color:var(--uct-ink);--h4-color:var(--uct-ink);--h5-color:var(--uct-ink);--h6-color:var(--uct-ink);--bold-color:var(--uct-ink)}
+.uct-text .markdown-preview-sizer{display:flow-root;height:auto!important;min-height:0!important;margin:0!important;padding:0!important}
+.uct-text .markdown-preview-sizer>div:first-of-type+div>:first-child{margin-top:0}.uct-text .markdown-preview-sizer>div:last-child>:last-child{margin-bottom:0}
+.uct-text iframe{background:transparent!important}
+.uct-text-hug .canvas-node-content .markdown-preview-view{overflow:hidden!important;line-height:1.35;--line-height-normal:1.35;--p-spacing:1.35em}
+.uct-text-hug .markdown-preview-sizer{width:max-content!important;max-width:none!important;white-space:nowrap}
+.uct-text-armed,.uct-text-armed .canvas-node,.uct-text-armed .canvas-node-content-blocker{cursor:crosshair!important}
+.uct-text-button[aria-pressed=true]{color:var(--interactive-accent)}
+.uct-text-band{position:absolute;z-index:var(--layer-popover);overflow:hidden;pointer-events:none;border:1.5px dashed var(--interactive-accent);background:color-mix(in srgb,var(--interactive-accent) 7%,transparent);color:var(--interactive-accent);line-height:1.35;white-space:nowrap}
+.uct-text-handles>.canvas-node-resizer:is([data-resize=top],[data-resize=right],[data-resize=bottom],[data-resize=left]){pointer-events:none}.uct-text-handles .canvas-node-connection-point{pointer-events:auto}
+/* The card date strip would push the text out of a box that fits it exactly. */
+.uct-text .canvas-node-content .markdown-preview-view{display:block!important}.uct-text .cp-canvas-metadata__footer{display:none!important}

@@ -2,6 +2,7 @@ import {Notice,type Plugin} from 'obsidian';
 import {join} from 'node:path';
 import {holdCanvasKeys} from './typing-scope';
 import type {CanvasOptionStore} from './canvas-options';
+import {TextScale,type TextTool} from './text-tool';
 import {queueJsonWrite} from './json-write';
 import {BASE,DEFAULT,DRAG_STEP_PX,clampScale,copySizes,decodeSizes,dragScale,migrateOriginalSizes,resize,sameSize,scaleCard,setSize,stateWithSize,supports,type CardSize,type FontState,type Pair} from './card-font-model';
 
@@ -16,10 +17,10 @@ import {BASE,DEFAULT,DRAG_STEP_PX,clampScale,copySizes,decodeSizes,dragScale,mig
 
 const ORIGINAL_ID='canvas-card-font';
 interface Change{key:string;start:CardSize;end:CardSize}
-interface Group{scope:string;changes:Change[];cleanup:()=>void}
-interface Host extends Plugin{rootDir:string;basePath:string;portal:any;canvasRuntime:any;options:CanvasOptionStore;readJSON(relative:string,fallback?:any):Promise<any>}
+interface Group{scope:string;changes:Change[];texts:TextScale;cleanup:()=>void}
+interface Host extends Plugin{rootDir:string;basePath:string;portal:any;canvasRuntime:any;options:CanvasOptionStore;textTool:TextTool;readJSON(relative:string,fallback?:any):Promise<any>}
 
-interface Badge{element:HTMLElement;key:string|null;endTyping?:(save:boolean)=>void}
+interface Badge{node:any;element:HTMLElement;key:string|null;endTyping?:(save:boolean)=>void}
 
 class CanvasCards {
   canvas:any;element:HTMLElement;win:Window&typeof globalThis;painted=new Map<any,HTMLElement>();appliedSizes=new WeakMap<any,Pair>();
@@ -76,6 +77,7 @@ class CanvasCards {
     if(style.textContent!==css)style.textContent=css;
   }
   paint(node:any,scope:string[]|null){
+    this.fonts.host.textTool.paint(this.view,node);
     const key=this.key(node,scope),state=this.fonts.state(key);
     if(state.to&&this.appliedSizes.get(node)!==state.to&&typeof node.resize==='function'){
       this.appliedSizes.set(node,state.to);
@@ -103,6 +105,7 @@ class CanvasCards {
     }else{
       for(const [node,content] of this.painted)if(node.isEditing||this.editorStyles.has(node))this.paintEditor(node,content.style.getPropertyValue('--ccf-font-scale'));
     }
+    if(!scan)this.fonts.host.textTool.refresh(this.view);
     const selected=this.selected(),mounted=new Set(selected.filter(node=>node.nodeEl.parentElement===this.element));
     for(const [node,badge] of this.badges)if(!mounted.has(node)||badge.key!==this.key(node,scope)||badge.element.parentElement!==node.nodeEl){badge.endTyping?.(true);badge.element.remove();this.badges.delete(node);}
     for(const node of mounted){
@@ -110,16 +113,17 @@ class CanvasCards {
       const element=this.element.ownerDocument.createElement('span');
       element.className='ccf-size';element.title='누른 채 위로 끌어 확대 · 아래로 끌어 축소 · 더블클릭해 수치 입력';
       element.addEventListener('click',event=>event.stopPropagation());
-      const badge:Badge={element,key:this.key(node,scope)};
+      const badge:Badge={node,element,key:this.key(node,scope)};
       element.addEventListener('dblclick',event=>{event.stopPropagation();this.typeScale(badge);});
       node.nodeEl.append(element);this.badges.set(node,badge);
     }
     if(this.badges.size)this.win.addEventListener('pointerdown',this.startDrag,true);else this.win.removeEventListener('pointerdown',this.startDrag,true);
-    for(const badge of this.badges.values())this.updateBadge(badge);
+    this.updateBadges();
   }
+  updateBadges(){for(const badge of this.badges.values())this.updateBadge(badge);}
   updateBadge(badge?:Badge){
     if(!badge||badge.endTyping)return;
-    const text=`${this.fonts.state(badge.key).scale}%`;
+    const text=`${this.fonts.scaleOf(this.view,badge.node)}%`;
     if(badge.element.textContent!==text)badge.element.textContent=text;
   }
   /** Type the % instead of dragging. Like a drag, it applies to every selected card. */
@@ -129,7 +133,7 @@ class CanvasCards {
     this.fonts.commit();
     const input=this.element.ownerDocument.createElement('input');
     input.className='ccf-input';input.inputMode='numeric';input.setAttribute('aria-label','글자 크기 %');
-    input.value=String(this.fonts.state(badge.key).scale);
+    input.value=String(this.fonts.scaleOf(this.view,badge.node));
     const releaseKeys=holdCanvasKeys(this.fonts.host.app);
     badge.endTyping=save=>{
       badge.endTyping=undefined;releaseKeys();
@@ -234,6 +238,15 @@ export class CardFont {
       if(!this.views.has(view))this.views.set(view,new CanvasCards(this,view));else this.views.get(view)!.schedule();
     }
   }
+  /** The % shown on the badge. A text keeps its own size, everything else is in the saved sizes. */
+  scaleOf(view:any,node:any){const {textTool}=this.host;return textTool.owns(node)?textTool.percent(view,node):this.state(this.views.get(view)?.key(node)??null).scale;}
+  private cards(nodes:any[]){return nodes.filter(node=>!this.host.textTool.owns(node));}
+  private texts(view:CanvasCards,nodes:any[]){return new TextScale(this.host.textTool,view.view,nodes.filter(node=>this.host.textTool.owns(node)));}
+  /** Forget a saved size without touching the card. */
+  drop(key:string){
+    const state=this.state(key);if(state===DEFAULT)return;
+    this.paint(key,DEFAULT);this.persist('',[{key,start:{state,size:[1,1]},end:{state:DEFAULT,size:[1,1]}}],'change');
+  }
   state(key:string|null):FontState{return (key&&this.visible.get(key))||DEFAULT;}
   paint(key:string,state:FontState,prior?:Pair,size?:Pair){
     setSize(this.visible,key,state);
@@ -249,9 +262,9 @@ export class CardFont {
   }
   drag(view:CanvasCards,anchor:any,nodes:any[],event:PointerEvent){
     this.commit();
-    const scope=JSON.stringify(view.scope()),startScale=this.state(view.key(anchor)).scale;
+    const scope=JSON.stringify(view.scope()),startScale=this.scaleOf(view.view,anchor);
     const {pointerId,clientY}=event,target=event.target as HTMLElement,{win}=view;
-    const group:Group={scope,changes:this.snapshot(view,nodes),cleanup:()=>{}};
+    const group:Group={scope,changes:this.snapshot(view,this.cards(nodes)),texts:this.texts(view,nodes),cleanup:()=>{}};
     let previousSteps=0;
     const move=(pointer:PointerEvent)=>{
       if(pointer.pointerId!==pointerId)return;
@@ -261,6 +274,8 @@ export class CardFont {
       if(steps===previousSteps)return;
       previousSteps=steps;
       const next=dragScale(startScale,distance,this.host.options.values.snap);
+      if(steps===0)group.texts.restore();else group.texts.set(next);
+      view.updateBadges();
       for(const change of group.changes){const nextCard=steps===0?change.start:scaleCard(change.start,next);this.paint(change.key,nextCard.state,change.end.size,nextCard.size);change.end=nextCard;}
     };
     const finish=(pointer:PointerEvent)=>{if(pointer.pointerId!==pointerId)return;move(pointer);if(this.pending===group)this.commit();};
@@ -279,7 +294,8 @@ export class CardFont {
   }
   setScale(view:CanvasCards,nodes:any[],scale:number){
     const scope=JSON.stringify(view.scope()),live=nodes.filter(node=>view.canvas.nodes.get(node.id)===node&&view.key(node));
-    const changes=this.snapshot(view,live).map(change=>({...change,end:scaleCard(change.start,scale)}));
+    const changes=this.snapshot(view,this.cards(live)).map(change=>({...change,end:scaleCard(change.start,scale)}));
+    const texts=this.texts(view,live);texts.set(scale);texts.commit();view.updateBadges();
     for(const {key,start,end} of changes)this.paint(key,end.state,start.size,end.size);
     this.persist(scope,changes,'change');
   }
@@ -292,8 +308,8 @@ export class CardFont {
     this.persist('',[{key,start:{state:DEFAULT,size:[1,1]},end:{state,size:[1,1]}}],'change');
   }
   takePending(){const group=this.pending;if(!group)return null;this.pending=null;group.cleanup();return group;}
-  cancel(){const group=this.takePending();for(const change of group?.changes??[])this.paint(change.key,change.start.state,change.end.size,change.start.size);}
-  commit(){const group=this.takePending();if(group)this.persist(group.scope,group.changes,'change');}
+  cancel(){const group=this.takePending();group?.texts.restore();for(const change of group?.changes??[])this.paint(change.key,change.start.state,change.end.size,change.start.size);for(const view of group?this.views.values():[])view.updateBadges();}
+  commit(){const group=this.takePending();if(!group)return;group.texts.commit();this.persist(group.scope,group.changes,'change');}
   save(sizes:Map<string,FontState>){
     // Compact JSON, like the original file, so one change stays one small write.
     const raw=JSON.stringify({version:3,sizes:[...sizes].map(([key,value])=>[JSON.parse(key),value])});
@@ -336,11 +352,12 @@ export class CardFont {
     if(!view||!nodes?.length)return false;
     const scope=JSON.stringify(view.scope());
     const operation=action==='reset'?null:this.history.get(scope)?.[action].at(-1)??null;
-    if(action==='reset'?!nodes.some(node=>this.state(view.key(node)).scale!==BASE):!operation)return false;
+    if(action==='reset'?!nodes.some(node=>this.scaleOf(view.view,node)!==BASE):!operation)return false;
     if(!checking){
       this.commit();
+      if(action==='reset'){this.setScale(view,nodes,BASE);return true;}
       let changes:Change[]=action==='undo'?operation!.map(({key,start,end})=>({key,start:end,end:start}))
-        :action==='redo'?operation!.slice():this.snapshot(view,nodes).map(change=>({...change,end:scaleCard(change.start,BASE)}));
+        :operation!.slice();
       if(operation){
         const nativeSizes=new Map<string,Pair>(view.canvas.data?.nodes?.map((node:any)=>[node.id,[node.width,node.height]]));
         changes=changes.map(change=>{
@@ -351,7 +368,7 @@ export class CardFont {
         });
       }
       for(const {key,start,end} of changes)this.paint(key,end.state,start.size,end.size);
-      this.persist(scope,changes,action==='reset'?'change':action,operation);
+      this.persist(scope,changes,action as 'undo'|'redo',operation);
     }
     return true;
   }
@@ -400,6 +417,7 @@ export function registerCardFont(host:Host){
   host.registerEvent(workspace.on('quit',(tasks:any)=>tasks.add(()=>fonts.flush())));
   host.registerEvent(host.app.vault.on('rename',(file:any,oldPath:string)=>{if(fonts.loaded&&(file.extension==='canvas'||'children' in file))fonts.rename(file.path,oldPath);}));
   host.register(host.canvasRuntime.subscribe(({view,kinds}:{view:any;kinds:Set<string>})=>fonts.views.get(view)?.schedule(kinds.has('space')||kinds.has('graph'))));
+  host.textTool.legacy=fonts;host.textTool.onTakeOver=()=>{for(const view of fonts.views.values())view.schedule(true);};host.textTool.onScaled=view=>fonts.views.get(view)?.updateBadges();
   if(host.portal)host.portal.uctIdsCopied=(path:string,ids?:Map<string,string>)=>fonts.idsCopied(path,ids);
   host.addCommand({id:'undo-card-font',name:'카드 글자 크기 되돌리기',checkCallback:checking=>fonts.runCommand('undo',checking)});
   host.addCommand({id:'redo-card-font',name:'카드 글자 크기 다시 실행',checkCallback:checking=>fonts.runCommand('redo',checking)});

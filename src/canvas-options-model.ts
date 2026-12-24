@@ -9,8 +9,10 @@ export interface CanvasOptions{
   /** New text cards start with auto resize on. */
   newCardAutoResize:boolean;
   textTool:boolean;
+  /** Font of the last text; empty for the app's own. */
+  textFont:string;
 }
-export const DEFAULT_OPTIONS:CanvasOptions={snap:STEP,newCardScaleOn:false,newCardScale:BASE,newCardAutoResize:false,textTool:true};
+export const DEFAULT_OPTIONS:CanvasOptions={snap:STEP,newCardScaleOn:false,newCardScale:BASE,newCardAutoResize:false,textTool:true,textFont:''};
 export const SNAP_MIN=1,SNAP_MAX=100;
 export function clampSnap(value:unknown):number{
   const number=Math.round(Number(value));
@@ -22,7 +24,7 @@ export function readOptions(saved:any):CanvasOptions{
   return {
     snap:saved?.snap===undefined?DEFAULT_OPTIONS.snap:clampSnap(saved.snap),
     newCardScaleOn:flag('newCardScaleOn'),newCardScale:clampScale(saved?.newCardScale)??BASE,
-    newCardAutoResize:flag('newCardAutoResize'),textTool:flag('textTool'),
+    newCardAutoResize:flag('newCardAutoResize'),textTool:flag('textTool'),textFont:typeof saved?.textFont==='string'?saved.textFont:'',
   };
 }
 /** The % a new text card starts with. */

@@ -15,6 +15,7 @@ import {holdCanvasKeys} from './typing-scope';
 import {CanvasOptionStore} from './canvas-options';
 import {renderCanvasOptions} from './canvas-options-settings';
 import {registerNewCards} from './new-cards';
+import {registerTextTool,type TextTool} from './text-tool';
 import {registerCardFont} from './card-font';
 import {CompositionMode} from './composition';
 import {MediaPreview} from './media';
@@ -30,7 +31,7 @@ const ImageCopy=require('../vendor/image-copy/src/main').default;
 
 export default class UctPlugin extends Plugin {
   canvasRuntime!:CanvasRuntime;
-  composition!:CompositionMode;media!:MediaPreview;cardFont!:ReturnType<typeof registerCardFont>;options!:CanvasOptionStore;
+  composition!:CompositionMode;media!:MediaPreview;cardFont!:ReturnType<typeof registerCardFont>;options!:CanvasOptionStore;textTool!:TextTool;
   previewWindows=new Set<{close:()=>void}>();modules:Record<string,any>={};tabs:{name:string;tab:any}[]=[];library:LibraryData=emptyLibrary();metadataEditor!:MetadataEditor;mini!:UctMini;placement!:MiniPlacement;private queues=new Map<string,Promise<void>>();private savedLibraryJSON?:string;private stopped=false;private lastSpace='';private legacyPalette:any;
   get palette():any{return this.modules.palette;}
   get portal():any{return this.modules.portal;}
@@ -130,6 +131,9 @@ export default class UctPlugin extends Plugin {
     this.addSettingTab(new UctSettings(this.app,this));
     registerCardTools(this);
     this.options=new CanvasOptionStore(this);await this.options.load();
+    this.textTool=registerTextTool(this);
+    // Text keeps the zoom it was made at, so its size looks the same while typing and after.
+    this.modules.mindmap.uctKeepView=(node:any)=>this.textTool.owns(node);
     this.cardFont=registerCardFont(this);
     registerNewCards(this);
     this.addCommand({id:'mini-toggle',name:'Mini Palette 열기/닫기',callback:()=>this.mini.toggle()});
@@ -216,7 +220,10 @@ export default class UctPlugin extends Plugin {
 if(existing||node.getData().canvasPortalRef?.role==='exit')continue;const button=node.nodeEl.createEl('button',{cls:'uct-caption-add',text:'+',attr:{'aria-label':'카드 아래 캡션 추가'}});button.hidden=!!this.metadata(view.file.path,node.id,view)?.caption;button.addEventListener('pointerdown',(e:PointerEvent)=>{e.preventDefault();e.stopPropagation();});button.addEventListener('click',(e:MouseEvent)=>{e.stopPropagation();this.editCaption(node.id,view);});}}}
   /** The window handler claims a default key only while the user has not reassigned it. It exists because Obsidian matches letters, which Korean input changes. */
   usesDefaultHotkey(command:string):boolean{return (this.app as any).hotkeyManager?.getHotkeys?.(this.manifest.id+':'+command)===undefined;}
-  private key(event:KeyboardEvent){if(this.composition?.opened){this.composition.handleKey(event);return;}if(this.metadataEditor?.handleKey(event))return;if(event.isComposing||event.repeat)return;if(event.key==='Enter'&&event.ctrlKey&&event.shiftKey&&!event.altKey&&!event.metaKey&&this.usesDefaultHotkey('composition-open')&&!((event.target as HTMLElement)?.closest('.modal,.menu,.vertical-tab-header'))){event.preventDefault();event.stopImmediatePropagation();void this.composition?.toggle();return;}if(this.modules.mindmap?.fileInsert?.isOpen)return;if(event.target instanceof HTMLElement&&event.target.closest('input,textarea,[contenteditable=true],.modal,.menu'))return;const view=this.canvasView();if(!view?.canvas)return;const canvasBodyFocus=event.target===document.body&&this.app.workspace.activeLeaf?.view===view;if(!canvasBodyFocus&&!view.canvas.wrapperEl.contains(event.target))return;const n=view.canvas.selection.size===1?[...view.canvas.selection][0] as any:null;if(!n)return;
+  private key(event:KeyboardEvent){if(this.composition?.opened){this.composition.handleKey(event);return;}if(this.metadataEditor?.handleKey(event))return;if(event.isComposing||event.repeat)return;if(event.key==='Enter'&&event.ctrlKey&&event.shiftKey&&!event.altKey&&!event.metaKey&&this.usesDefaultHotkey('composition-open')&&!((event.target as HTMLElement)?.closest('.modal,.menu,.vertical-tab-header'))){event.preventDefault();event.stopImmediatePropagation();void this.composition?.toggle();return;}if(this.modules.mindmap?.fileInsert?.isOpen)return;if(event.target instanceof HTMLElement&&event.target.closest('input,textarea,[contenteditable=true],.modal,.menu'))return;const view=this.canvasView();if(!view?.canvas)return;const canvasBodyFocus=event.target===document.body&&this.app.workspace.activeLeaf?.view===view;if(!canvasBodyFocus&&!view.canvas.wrapperEl.contains(event.target))return;
+    // Obsidian has already run the command when the letter itself matched; this is for Korean input.
+    if(event.code==='KeyT'&&!event.defaultPrevented&&!event.altKey&&!event.ctrlKey&&!event.shiftKey&&!event.metaKey&&this.usesDefaultHotkey('create-text')&&this.textTool?.canStart(view)){event.preventDefault();event.stopImmediatePropagation();this.textTool.toggle(view);return;}
+    const n=view.canvas.selection.size===1?[...view.canvas.selection][0] as any:null;if(!n)return;
     if(!event.altKey&&!event.ctrlKey&&!event.shiftKey&&!event.metaKey){const data=n.getData();if(event.key==='Enter'&&data.type==='file'){const file=this.app.vault.getAbstractFileByPath(data.file);if(file instanceof TFile&&this.media.openFile(file)){n.nodeEl?.querySelectorAll('video,audio').forEach((m:HTMLMediaElement)=>m.pause());event.preventDefault();event.stopImmediatePropagation();return;}}if(event.code==='Space'||event.key===' '){const media=this.cardMedia(n.nodeEl);if(media){event.preventDefault();event.stopImmediatePropagation();if(media.paused)void media.play().catch(()=>{});else media.pause();return;}}}
     if(event.altKey&&!event.ctrlKey&&!event.shiftKey&&!event.metaKey&&(event.code==='KeyL'||event.code==='KeyC'||['l','c'].includes(event.key.toLowerCase()))){const label=event.code==='KeyL'||event.key.toLowerCase()==='l';if(!this.usesDefaultHotkey(label?'create-label':'create-caption'))return;event.preventDefault();event.stopImmediatePropagation();if(label)this.editLabel();else this.editCaption();return;}
     if(event.key==='Enter'&&event.shiftKey&&!event.altKey&&!event.ctrlKey&&!event.metaKey){const data=n.getData(),pdf=this.modules.pdf;if(data.type==='file'&&/\.pdf$/i.test(data.file)){const file=this.app.vault.getAbstractFileByPath(data.file);if(file instanceof TFile){event.preventDefault();event.stopImmediatePropagation();const mounted=pdf.mounted.get(n);mounted?.viewer.exitReading();pdf.openPopup(file,mounted?.viewer.state.page??1);return;}}}
