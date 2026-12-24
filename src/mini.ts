@@ -25,6 +25,7 @@ const HOVER_OPEN_DELAY=600;
 const HOVER_REST_DISTANCE=4;
 interface ItemDrag {collapsed:Set<string>;view:string|null;x:number;y:number;timer:number;}
 const KINDS=['이미지','카드','Markdown','PDF','묶음','동영상','오디오','포탈','링크 포탈','웹 링크','파일'];
+const nextFrame=()=>new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
 export class UctMini {
   panel?:HTMLElement;private view='collect';private query='';private global=false;private selected:string[]=[];private focus:string|null=null;private anchor:string|null=null;private collapsed=new Set<string>();private observer?:IntersectionObserver;private previews=new Component();private generation=0;private releases:(()=>void)[]=[];private previewHosts=new Map<HTMLElement,()=>void>();private renderer:any;private renderTasks:any[]=[];private searchTimer=0;private detailTimer=0;private refreshTimer=0;private clickGuardUntil=0;backup:MiniBackup;
   constructor(private root:UctPlugin){this.backup=new MiniBackup(root);this.watchItemDrag();root.registerDomEvent(window,'resize',()=>{if(!this.panel)return;this.layoutPanels();const height=Math.min(this.root.library.ui.height,Math.max(0,innerHeight-28));this.panel.style.height=height+'px';this.panel.style.top=Math.max(8,Math.min(this.root.library.ui.y??8,innerHeight-height-8))+'px';});}
@@ -533,8 +534,11 @@ export class UctMini {
   private async preview(host:HTMLElement,item:StoredItem,compact:boolean,generation:number){
     let thumbnailKey:string|undefined;
     const valid=()=>generation===this.generation&&host.isConnected;
+    // Obsidian adds a plugin's stylesheet only after onload, so a Mini that was left open is drawn unstyled first. A picture measured then would be kept distorted on disk.
+    while(!getComputedStyle(host).getPropertyValue('--uct-line')){await nextFrame();if(!valid())return;}
     // A card just put in a new place, or a group not yet scaled to its card, has no final layout; freezing it then would keep a wrong picture on disk.
-    const inPlace=()=>{const moves=host.dataset.moves;return ()=>valid()&&host.dataset.moves===moves&&!host.querySelector('.cp-canvas-snapshot__stage:not([style*="scale("])');};
+    const unscaled=()=>!!host.querySelector('.cp-canvas-snapshot__stage:not([style*="scale("])');
+    const inPlace=()=>{const moves=host.dataset.moves;return ()=>valid()&&host.dataset.moves===moves&&!unscaled();};
     const display=(data:string)=>{if(!valid())return;this.previewHosts.get(host)?.();this.previewHosts.delete(host);host.empty();host.createEl('img',{cls:'uct-cached-thumbnail',attr:{src:data,alt:itemTitle(item),draggable:'false'}});};
     if(compact){try{this.thumbnails??=new ThumbnailCache(thumbnailCacheDirectory(this.root.basePath,this.root.manifest.id),()=>this.root.placement.active);const box=host.getBoundingClientRect(),style=getComputedStyle(host),appearance=JSON.stringify([document.body.classList.contains('theme-dark'),style.fontFamily,style.fontSize,...['--font-text','--font-interface','--font-monospace','--text-normal','--background-primary','--background-secondary','--interactive-accent'].map(name=>style.getPropertyValue(name))]);thumbnailKey=this.thumbnails.key(item,this.root.app,hasOwnText(item)&&item.origin?.filePath?'own-text':'front',box.width,box.height,appearance);const image=await this.thumbnails.get(thumbnailKey);if(!valid())return;if(image){const decoded=new Image();decoded.src=image;try{await decoded.decode();if(valid())display(image);return;}catch{await this.thumbnails.invalidate(thumbnailKey);}}}catch{thumbnailKey=undefined;}}
     const component=new Component();component.load();const cleanup:(()=>void)[]=[];this.previewHosts.set(host,()=>{for(const fn of cleanup)fn();host.querySelectorAll<HTMLMediaElement>('video,audio').forEach(p=>{p.pause();p.removeAttribute('src');p.load();});component.unload();});
@@ -543,6 +547,6 @@ export class UctMini {
       if(file instanceof TFile&&mediaKind(file.name)==='audio'){const audio=host.createEl('audio',{attr:{src:this.root.app.vault.getResourcePath(file)}});audio.controls=!compact;if(compact)host.createSpan({text:'♫ '+file.name});return;}
       let rendered:any=item.uctPreviewGroup?{...item,type:'group',group:item.uctPreviewGroup,cutFromCanvas:false}:{...item,cutFromCanvas:false};if(file instanceof TFile&&file.extension.toLowerCase()==='md'){rendered={...rendered,type:'markdown',content:await this.root.app.vault.cachedRead(file)};}if(compact&&(item.type==='card'||file instanceof TFile&&file.extension.toLowerCase()==='md')){const node={id:'preview',type:file?'file':'text',file:file?.path,text:rendered.content??'',x:0,y:0,width:400,height:280};rendered={...rendered,type:'group',group:{bounds:{width:400,height:280},nodes:[node],edges:[]}};}if(!host.isConnected)return;const target=!compact&&(rendered.type==='markdown'||rendered.type==='card')?host.createDiv({cls:'uct-markdown-preview markdown-rendered'}):host;await new PreviewService(this.root.app,component,this.root.modules.pdf.pool).render(target,rendered,compact);
     }catch(error:any){thumbnailKey=undefined;if(error?.name!=='RenderingCancelledException'&&host.isConnected&&generation===this.generation)host.setText('미리보기를 열 수 없습니다.');}
-    finally{if(compact&&thumbnailKey&&valid())this.thumbnails?.capture(thumbnailKey,host,inPlace(),display);}
+    finally{if(compact&&thumbnailKey)while(valid()&&unscaled())await nextFrame();if(compact&&thumbnailKey&&valid())this.thumbnails?.capture(thumbnailKey,host,inPlace(),display);}
   }
 }
