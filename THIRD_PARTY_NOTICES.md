@@ -11,6 +11,7 @@ UCT incorporates source owned by the source repository author and preserves the 
 | PDF | tlatndms2-droid/obsidian-canvas-pdf-viewcard | f2982a6fef74246df3bf8476a1ec2ed83dcdbd07 |
 | Palette | tlatndms2-droid/canvas-palette | de8172f3fbdfe002abf0fcc9ac05eb375c226a24 |
 | Visibility editor | tlatndms2-droid/obsidian-canvas-visibility | fe3a3bd6178a968f8ba544ab3b467e92254c1fe6 |
+| Text tool (src/text-tool.ts) | tlatndms2-droid/obsidian-canvas-text-tool | bc1b8c68b1b1c5296a489cfd252ec945054cf647 |
 
 Palette: MIT, Copyright (c) 2026 MARU. Full license: [vendor/palette/LICENSE](vendor/palette/LICENSE).
 PDF Viewcard: MIT, Copyright (c) 2026 tlatndms2-droid. Full license: [vendor/pdf/LICENSE](vendor/pdf/LICENSE).

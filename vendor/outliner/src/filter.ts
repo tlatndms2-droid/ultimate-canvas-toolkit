@@ -5,6 +5,8 @@ export const nodeFormats = [
  ['portal','포탈','door-open'],['linked-portal','링크 포탈','link'],['video','영상','video'],
  ['audio','오디오','music'],['web','웹 링크','globe'],['file','파일','file']
 ] as const;
+/** The normal list has no portals, so its filter does not offer them. */
+export const listFormats=nodeFormats.filter(([id])=>id!=='portal'&&id!=='linked-portal');
 export interface OutlinerFilter {types:Set<string>;labels:Set<string>}
 export function nodeFormat(node:{type:string;file?:string;canvasPortalRef?:unknown},linked=false,vision=false):string {
  if(node.canvasPortalRef)return linked?'linked-portal':'portal';

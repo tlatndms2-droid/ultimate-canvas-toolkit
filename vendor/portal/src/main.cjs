@@ -655,7 +655,7 @@ module.exports = class CanvasPortal extends Plugin {
       let large=n.nodeEl.querySelector(':scope > .cp-large-icon');
       if(styled&&!large){large=n.nodeEl.createDiv({cls:'cp-large-icon',attr:{'aria-hidden':'true'}});setIcon(large,'log-in');}
       if(!styled)large?.remove();
-      if(styled){const width=Math.max(1,n.width),height=Math.max(1,n.height),size=Math.max(8,Math.min(64,width*.20,height*.45)),gap=Math.max(4,Math.min(24,width*.07));n.nodeEl.style.setProperty('--cp-icon-size',size+'px');n.nodeEl.style.setProperty('--cp-icon-gap',gap+'px');}
+      if(styled){const width=Math.max(1,n.width),height=Math.max(1,n.height),cardScale=Number(n.nodeEl.style.getPropertyValue('--cp-card-scale'))||1,size=Math.max(8,Math.min(64*cardScale,width*.20,height*.45)),gap=Math.max(4,Math.min(24*cardScale,width*.07));n.nodeEl.style.setProperty('--cp-icon-size',size+'px');n.nodeEl.style.setProperty('--cp-icon-gap',gap+'px');}
       const id = marker.querySelector('.cp-display-id'); const number=r.role==='exit'?'나가기 · '+p.displayId:p.displayId;if (id.textContent !== number) id.textContent = number;
       if(p.type==='link'){
         let filename=marker.querySelector('.cp-link-filename');

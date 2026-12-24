@@ -29,7 +29,8 @@
 | Ctrl+Alt+Shift+방향키 | 여러 장으로 선택 넓히기 |
 | Ctrl+Alt+↑/↓ | 위아래 카드와 자리 바꾸기 |
 | Ctrl+Shift+방향키 | 카드 크기 조절 |
-| Alt+R | 카드를 내용에 맞추기 |
+| Alt+R | 선택한 카드의 auto resize 켜기/끄기 |
+| Alt+Shift+R | 카드를 내용에 한 번 맞추기(0.5.1까지는 Alt+R) |
 | Ctrl+Shift+L | 연결된 카드 정렬(시험) |
 | Alt+M | 선택한 카드의 우클릭 메뉴 |
 | Shift+방향키 / Shift+Alt+↑/↓ | 화면 이동 / 확대·축소 |
