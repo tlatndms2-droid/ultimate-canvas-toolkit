@@ -14,7 +14,7 @@ const CARD_TOOLS_SECTION='uct-card-tools'; // groups these items in the right-cl
 const placeUctSections=(menu:Menu)=>(menu as any).addSections?.(['uct-outliner',CARD_TOOLS_SECTION]);
 const EDITING_CONFLICT='Exit card editing before modifying the Canvas';
 
-interface Host extends Plugin {usesDefaultHotkey(command:string):boolean;modules:Record<string,any>;textTool?:{fontButton(canvas:any):HTMLElement|null};canvasView():any;metadata(path:string,id:string,view:any):any;spaceKey(path:string,view:any):string;palette:any;canvasRuntime:{changed(view:any,kind:'metadata',ids:string[]):void}}
+interface Host extends Plugin {usesDefaultHotkey(command:string):boolean;modules:Record<string,any>;textTool?:{fontButton(canvas:any):HTMLElement|null;syncPanel(canvas:any):void};canvasView():any;metadata(path:string,id:string,view:any):any;spaceKey(path:string,view:any):string;palette:any;canvasRuntime:{changed(view:any,kind:'metadata',ids:string[]):void}}
 
 const isEditing=(node:any)=>Boolean(node?.isEditing);
 const selectionOf=(canvas:any):any[]=>canvas?.selection?[...canvas.selection].filter((n:any)=>canvas.nodes?.has(n.id)):[];
@@ -250,6 +250,7 @@ function autoHeightButton(canvas:any){
 }
 
 function decorateToolbar(host:Host,canvas:any){
+  host.textTool?.syncPanel(canvas);
   const menuEl:HTMLElement|undefined=canvas?.menu?.menuEl;if(!(menuEl instanceof HTMLElement))return;
   // Redraw the buttons where they already were, as Advanced Canvas replaces its button in place.
   // Appending would push them behind buttons other modules added after them (Mini Palette).

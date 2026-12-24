@@ -244,6 +244,8 @@ textarea.uct-caption-input{height:auto;min-height:0;resize:none}
 .uct-text-wrap .markdown-preview-sizer{width:100%!important;max-width:none!important}
 .uct-text-armed,.uct-text-armed .canvas-node,.uct-text-armed .canvas-node-content-blocker{cursor:crosshair!important}
 .uct-text-button[aria-pressed=true]{color:var(--interactive-accent)}
+.uct-text-panel{position:absolute;left:16px;top:16px;z-index:var(--layer-popover);width:250px;padding:12px;background:var(--background-primary);color:var(--text-normal);border:1px solid var(--background-modifier-border);border-radius:8px;box-shadow:var(--shadow-s);font-size:var(--font-ui-small);cursor:default}
+.uct-text-panel__head,.uct-text-panel__field{display:flex;align-items:center;gap:8px}.uct-text-panel__head{justify-content:space-between;margin-bottom:8px}.uct-text-panel__field select{flex:1;min-width:0}
 .uct-text-band{position:absolute;z-index:var(--layer-popover);overflow:hidden;pointer-events:none;border:1.5px dashed var(--interactive-accent);background:color-mix(in srgb,var(--interactive-accent) 7%,transparent);color:var(--interactive-accent);line-height:1.35;white-space:nowrap}
 .uct-text-handles>.canvas-node-resizer:is([data-resize=top],[data-resize=right],[data-resize=bottom],[data-resize=left]){pointer-events:none}.uct-text-handles .canvas-node-connection-point{pointer-events:auto}
 /* The card date strip would push the text out of a box that fits it exactly. */
