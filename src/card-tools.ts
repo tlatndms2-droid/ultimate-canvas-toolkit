@@ -71,7 +71,8 @@ function fitTextCardsToHeight(nodes:any[]){
   return count;
 }
 
-const isLoomAutoHeightNode=(node:any)=>{const type=node?.getData?.()?.type;return (type==='text'||type==='file')&&!isEditing(node);};
+// The box of a `hug` text already follows the text, so the button would only come and go around editing.
+const isLoomAutoHeightNode=(node:any)=>{const data=node?.getData?.(),type=data?.type;return (type==='text'&&!data.cdtText?.hug||type==='file')&&!isEditing(node);};
 const loomAutoHeightNodes=(canvas:any)=>selectionOf(canvas).filter(isLoomAutoHeightNode).filter((n:any)=>typeof n.onResizeDblclick==='function');
 
 function applyAutoHeight(canvas:any,button:HTMLButtonElement){
@@ -252,13 +253,12 @@ function decorateToolbar(host:Host,canvas:any){
   const menuEl:HTMLElement|undefined=canvas?.menu?.menuEl;if(!(menuEl instanceof HTMLElement))return;
   // Redraw the buttons where they already were, as Advanced Canvas replaces its button in place.
   // Appending would push them behind buttons other modules added after them (Mini Palette).
-  const advanced=advancedAutoResize(host.app),oldResize=advanced?null:menuEl.querySelector(`#${AUTO_RESIZE_BUTTON_ID}`),oldHeight=menuEl.querySelector(`.${AUTO_HEIGHT_BUTTON_CLASS}`);
-  const anchor=(oldHeight??oldResize)?.nextSibling??null;
-  oldResize?.remove();oldHeight?.remove();
+  const advanced=advancedAutoResize(host.app),oldResize=advanced?null:menuEl.querySelector(`#${AUTO_RESIZE_BUTTON_ID}`),oldHeight=menuEl.querySelector(`.${AUTO_HEIGHT_BUTTON_CLASS}`),oldFont=menuEl.querySelector('.uct-text-font');
+  const anchor=(oldFont??oldHeight??oldResize)?.nextSibling??menuEl.querySelector(':scope > .cp-canvas-toolbar-separator');
+  oldResize?.remove();oldHeight?.remove();oldFont?.remove();
   if(!selectionOf(canvas).length)return;
   const resize=advanced?null:autoResizeButton(host,canvas);if(resize)menuEl.insertBefore(resize,anchor);
   const height=autoHeightButton(canvas);if(height)menuEl.insertBefore(height,anchor);
-  menuEl.querySelector('.uct-text-font')?.remove();
   const font=host.textTool?.fontButton(canvas);if(font)menuEl.insertBefore(font,anchor);
 }
 
