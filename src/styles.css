@@ -239,6 +239,8 @@ textarea.uct-caption-input{height:auto;min-height:0;resize:none}
 .uct-text iframe{background:transparent!important}
 .uct-text-hug .canvas-node-content .markdown-preview-view{overflow:hidden!important;line-height:1.35;--line-height-normal:1.35;--p-spacing:1.35em}
 .uct-text-hug:not(.uct-text-wrap) .markdown-preview-sizer{width:max-content!important;max-width:none!important;white-space:nowrap}
+/* Lists and headings take the same room as in the editor. */
+.uct-text-hug .markdown-preview-view :is(h1,h2,h3,h4,h5,h6){line-height:1.35}.uct-text-hug .markdown-preview-view li{padding-block:0;margin-inline-start:1.45em}
 .uct-text-wrap .markdown-preview-sizer{width:100%!important;max-width:none!important}
 .uct-text-armed,.uct-text-armed .canvas-node,.uct-text-armed .canvas-node-content-blocker{cursor:crosshair!important}
 .uct-text-button[aria-pressed=true]{color:var(--interactive-accent)}

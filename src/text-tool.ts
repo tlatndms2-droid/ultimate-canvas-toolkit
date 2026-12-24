@@ -268,6 +268,8 @@ export class TextTool{
     const {canvas}=view;if(canvas.nodes.get(node.id)!==node)return;
     if(!String(node.text??'').trim()){canvas.removeNode(node);canvas.requestSave();return;}
     if(node.text===text&&!node.unknownData.cdtText.hug)return;
+    // Blank ends show only in the editor, so the box would jump each time the editor opens or closes.
+    if(node.unknownData.cdtText.hug&&/\s$/.test(node.text)){node.setText(node.text.trimEnd());canvas.requestSave();}
     // The preview is drawn a moment after the editor closes.
     let tries=0;const settle=()=>{
       if(node.isEditing||canvas.nodes.get(node.id)!==node)return;
@@ -337,7 +339,7 @@ html,body,.view-content,.markdown-source-view,.cm-editor,.cm-scroller{background
 .cm-content{padding:0!important;min-height:0!important}.cm-line{font-family:inherit}.cm-content,.cm-content span,.cm-line{color:var(--uct-ink)!important;caret-color:var(--uct-ink)!important}
 .cm-scroller{padding:0!important;overflow:${hug?'hidden':'auto'}!important}.cm-sizer{min-height:0!important;padding:0!important}
 `+(hug?`.cm-scroller,.cm-line{line-height:${LINE_HEIGHT}!important}`:'')
-    +(hug&&!wrap?`.cm-sizer,.cm-contentContainer{width:max-content!important;max-width:none!important}.cm-content.cm-lineWrapping{white-space:pre!important;width:max-content!important;max-width:none!important;flex-shrink:0!important}`:'')+(padding?'':'.cm-line{padding:0!important}');
+    +(hug&&!wrap?`.cm-sizer,.cm-contentContainer{width:max-content!important;max-width:none!important}.cm-content.cm-lineWrapping{white-space:pre!important;width:max-content!important;max-width:none!important;flex-shrink:0!important}`:'')+(padding?'':'.cm-line{padding-block:0!important}.cm-line:not(.HyperMD-list-line){padding-inline:0!important}');
 }
 
 export function registerTextTool(host:Host){
