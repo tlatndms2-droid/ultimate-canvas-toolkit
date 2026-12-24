@@ -1,8 +1,8 @@
 import {FuzzySuggestModal,Notice,setIcon,setTooltip,type App,type Plugin} from 'obsidian';
-import {LINE_HEIGHT,anchorRect,cornerPercent,draggedPercent,isTextData,newStyle,percentOf,readStyle,sizeOf,type Rect,type TextStyle} from './text-model';
+import {LINE_HEIGHT,anchorRect,cornerPercent,draggedPercent,drawnWidth,isTextData,newStyle,percentOf,readStyle,sizeOf,type Rect,type TextStyle} from './text-model';
 import {newCardScale} from './canvas-options-model';
 import type {CanvasOptionStore} from './canvas-options';
-import {BASE,type FontState} from './card-font-model';
+import {BASE,MAX,type FontState} from './card-font-model';
 import {installedFonts} from './composition';
 
 // Canvas Text Tool 0.1.0 (tlatndms2-droid/obsidian-canvas-text-tool), moved into UCT: transparent text without a
@@ -97,18 +97,20 @@ class TextSession{
     canvas.deselectAll();
     const from=canvas.posFromEvt(event),wrapper=canvas.wrapperEl.getBoundingClientRect(),{pointerId,clientX,clientY}=event;
     const band=this.band=canvas.wrapperEl.createDiv({cls:'uct-text-band'}) as HTMLElement;
-    let to=from,percent=this.tool.usualPercent;
+    let to=from,percent=this.tool.usualPercent,height=0;
     const move=(pointer:PointerEvent)=>{
       if(pointer.pointerId!==pointerId)return;
       pointer.preventDefault();pointer.stopImmediatePropagation();
       to=canvas.posFromEvt(pointer);percent=draggedPercent(Math.abs(to.y-from.y),canvas.scale,this.tool.base,this.tool.usualPercent);
-      Object.assign(band.style,{left:Math.min(clientX,pointer.clientX)-wrapper.left+'px',top:Math.min(clientY,pointer.clientY)-wrapper.top+'px',width:Math.abs(pointer.clientX-clientX)+'px',height:Math.abs(pointer.clientY-clientY)+'px',fontSize:sizeOf(percent,this.tool.base)*canvas.scale+'px'});
+      // Past the largest size the text stops growing, and so does the box that is shown.
+      height=Math.abs(to.y-from.y);if(percent===MAX)height=Math.min(height,sizeOf(MAX,this.tool.base)*LINE_HEIGHT);
+      Object.assign(band.style,{left:Math.min(clientX,pointer.clientX)-wrapper.left+'px',top:clientY-(to.y<from.y?height*canvas.scale:0)-wrapper.top+'px',width:Math.abs(pointer.clientX-clientX)+'px',height:height*canvas.scale+'px',fontSize:sizeOf(percent,this.tool.base)*canvas.scale+'px'});
       band.setText(`가 ${percent}%`);
     };
     const end=(pointer:PointerEvent)=>{
       if(pointer.pointerId!==pointerId)return;
       move(pointer);this.disarm();
-      this.tool.create(this.view,{x:Math.min(from.x,to.x),y:Math.min(from.y,to.y)},percent);
+      this.tool.create(this.view,{x:Math.min(from.x,to.x),y:to.y<from.y?from.y-height:from.y},percent,drawnWidth(Math.abs(to.x-from.x),canvas.scale,sizeOf(percent,this.tool.base)));
     };
     const cancel=()=>this.disarm();
     win.addEventListener('pointermove',move,true);win.addEventListener('pointerup',end,true);win.addEventListener('pointercancel',cancel,true);
@@ -177,14 +179,16 @@ export class TextTool{
     if(percent===start.percent){this.restore(node,start);return;}
     this.resized.add(node);this.write(node,{...start.style,size:sizeOf(percent,this.base),autoFit:false});
     const ratio=percent/start.percent,scaled={width:start.rect.width*ratio,height:start.rect.height*ratio};
-    node.moveAndResize(anchorRect(start.rect,this.measure(node)??scaled,corner));
+    // A drawn width grows with the text, so the lines break at the same places.
+    if(start.style.wrap)node.moveAndResize(anchorRect(start.rect,{width:Math.ceil(scaled.width),height:Math.ceil(scaled.height)},corner));
+    else node.moveAndResize(anchorRect(start.rect,this.measure(node)??scaled,corner));
   }
   /** Size of the shown text; null when the card is not drawn or its box is the user's own. */
   private measure(node:any){
     if(!node.unknownData.cdtText?.hug||!node.nodeEl?.isConnected)return null;
     const content=node.isEditing?this.frame(node)?.querySelector<HTMLElement>('.cm-content'):node.nodeEl.querySelector('.markdown-preview-sizer') as HTMLElement|null;
     if(!content?.offsetWidth||!content.offsetHeight)return null;
-    return {width:Math.ceil(content.offsetWidth)+4,height:Math.ceil(content.offsetHeight)};
+    return {width:node.unknownData.cdtText.wrap?node.width:Math.ceil(content.offsetWidth)+4,height:Math.ceil(content.offsetHeight)};
   }
   private fitBox(node:any){
     const size=this.measure(node);
@@ -192,10 +196,10 @@ export class TextTool{
     node.moveAndResize({x:node.x,y:node.y,...size});return true;
   }
 
-  create(view:any,at:{x:number;y:number},percent:number){
+  create(view:any,at:{x:number;y:number},percent:number,drawn:number|null=null){
     const {canvas}=view,size=sizeOf(percent,this.base),height=Math.round(size*LINE_HEIGHT);
-    const node=canvas.createTextNode({pos:at,size:{width:Math.max(12,Math.round(size)),height},text:'',save:false,focus:false});
-    node.unknownData.cdtText=newStyle(size,this.host.options.values.textFont);
+    const node=canvas.createTextNode({pos:at,size:{width:drawn??Math.max(12,Math.round(size)),height},text:'',save:false,focus:false});
+    node.unknownData.cdtText=newStyle(size,this.host.options.values.textFont,drawn!==null);
     node.attach();node.render();this.paint(view,node);
     canvas.selectOnly(node);node.startEditing();
   }
@@ -235,13 +239,13 @@ export class TextTool{
   }
   private unpaint(node:any){
     this.painted.get(node)?.();this.painted.delete(node);this.editing.delete(node);
-    node.nodeEl.classList.remove('uct-text','uct-text-hug');for(const name of ['--uct-text-size','--uct-text-font','--uct-text-padding'])node.nodeEl.style.removeProperty(name);
+    node.nodeEl.classList.remove('uct-text','uct-text-hug','uct-text-wrap');for(const name of ['--uct-text-size','--uct-text-font','--uct-text-padding'])node.nodeEl.style.removeProperty(name);
     this.frame(node)?.getElementById(STYLE_ID)?.remove();
   }
   private frame(node:any):Document|null{return node.contentEl?.querySelector('iframe')?.contentDocument??null;}
   private applyStyle(node:any,style:TextStyle){
     const font=style.fontFamily?JSON.stringify(style.fontFamily):'var(--font-text)',{classList,style:css}=node.nodeEl as HTMLElement;
-    classList.add('uct-text');classList.toggle('uct-text-hug',!!style.hug);
+    classList.add('uct-text');classList.toggle('uct-text-hug',!!style.hug);classList.toggle('uct-text-wrap',!!style.wrap);
     for(const [name,value] of [['--uct-text-size',style.size+'px'],['--uct-text-font',font],['--uct-text-padding',style.padding+'px']])if(css.getPropertyValue(name)!==value)css.setProperty(name,value);
     const frame=node.isEditing?this.frame(node):null;if(!frame?.head)return;
     let sheet=frame.getElementById(STYLE_ID);
@@ -324,7 +328,7 @@ export class TextTool{
   }
 }
 
-function editorCss({size,hug,padding}:TextStyle,font:string){
+function editorCss({size,hug,wrap,padding}:TextStyle,font:string){
   const ink='#000000',darkInk='#ffffff';
   return `body{--uct-ink:${ink}}body.theme-dark{--uct-ink:${darkInk}}
 html,body,.view-content,.markdown-source-view,.cm-editor,.cm-scroller{background:transparent!important}html,body{margin:0!important}
@@ -332,7 +336,8 @@ html,body,.view-content,.markdown-source-view,.cm-editor,.cm-scroller{background
 .markdown-source-view.mod-inside-iframe .cm-editor{height:auto!important;min-height:0!important;font-size:${size}px!important}
 .cm-content{padding:0!important;min-height:0!important}.cm-line{font-family:inherit}.cm-content,.cm-content span,.cm-line{color:var(--uct-ink)!important;caret-color:var(--uct-ink)!important}
 .cm-scroller{padding:0!important;overflow:${hug?'hidden':'auto'}!important}.cm-sizer{min-height:0!important;padding:0!important}
-`+(hug?`.cm-sizer,.cm-contentContainer{width:max-content!important;max-width:none!important}.cm-scroller,.cm-line{line-height:${LINE_HEIGHT}!important}.cm-content.cm-lineWrapping{white-space:pre!important;width:max-content!important;max-width:none!important;flex-shrink:0!important}`:'')+(padding?'':'.cm-line{padding:0!important}');
+`+(hug?`.cm-scroller,.cm-line{line-height:${LINE_HEIGHT}!important}`:'')
+    +(hug&&!wrap?`.cm-sizer,.cm-contentContainer{width:max-content!important;max-width:none!important}.cm-content.cm-lineWrapping{white-space:pre!important;width:max-content!important;max-width:none!important;flex-shrink:0!important}`:'')+(padding?'':'.cm-line{padding:0!important}');
 }
 
 export function registerTextTool(host:Host){

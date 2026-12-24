@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {anchorRect,cornerPercent,draggedPercent,isTextData,newStyle,percentFromHeight,percentOf,readStyle,sizeOf} from '../src/text-model.ts';
+import {anchorRect,cornerPercent,draggedPercent,drawnWidth,isTextData,newStyle,percentFromHeight,percentOf,readStyle,sizeOf} from '../src/text-model.ts';
 
 test('the dragged height becomes the size of one line',()=>{
   assert.equal(percentFromHeight(16*1.35,16),100);assert.equal(percentFromHeight(43.2,16),200);
@@ -30,4 +30,9 @@ test('text of the original plugin is recognised and keeps its size and font',()=
 });
 test('new text has the fields the original plugin reads, and is not refitted by it',()=>{
   assert.deepEqual(newStyle(24,'바탕'),{size:24,fontFamily:'바탕',padding:0,autoFit:false,hug:true});
+});
+test('a drawn box keeps its width; a click or a box narrower than a letter follows the text',()=>{
+  assert.equal(drawnWidth(378.4,1,68),378);assert.equal(drawnWidth(892,.4233,160),892);
+  assert.equal(drawnWidth(0,1,16),null);assert.equal(drawnWidth(100,.05,16),null);assert.equal(drawnWidth(40,1,68),null);
+  assert.deepEqual(newStyle(24,'',true),{size:24,fontFamily:'',padding:0,autoFit:false,hug:true,wrap:true});
 });
