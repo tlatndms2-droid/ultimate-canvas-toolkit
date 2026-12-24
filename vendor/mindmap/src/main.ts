@@ -67,7 +67,7 @@ export default class CanvasMindmap extends Plugin {
   this.editorCamera=new EditorCamera(this);
   this.addCommand({id:'toggle-edit-auto-focus',name:'카드 입력 시 자동 포커스 켜기/끄기',callback:async()=>{const enabled=!this.settings.autoFocusOnEdit;await this.setAutoFocusOnEdit(enabled);new Notice(`카드 입력 시 자동 포커스: ${enabled?'켜짐':'꺼짐'}`);}});
   this.selections=new SelectionHistory(cb=>this.register(cb));
-  this.addCommand({id:'toggle-auto-resize',name:'선택한 카드 내용에 맞추기',hotkeys:[{modifiers:['Alt'],key:'r'}],checkCallback:checking=>{const c=this.current();if(!this.canUseCardCommand(c,true)||![...c.selection].some((n:any)=>n.getData().type==='text'))return false;if(!checking){if(this.altTap)this.altTap.clean=false;this.reset();void this.sizes.fitSelection(c).catch(error=>{console.error(error);new Notice('카드 크기를 맞추지 못했습니다.');});}return true;}});
+  this.addCommand({id:'toggle-auto-resize',name:'선택한 카드 내용에 맞추기',hotkeys:[{modifiers:['Alt','Shift'],key:'r'}],checkCallback:checking=>{const c=this.current();if(!this.canUseCardCommand(c,true)||![...c.selection].some((n:any)=>n.getData().type==='text'))return false;if(!checking){if(this.altTap)this.altTap.clean=false;this.reset();void this.sizes.fitSelection(c).catch(error=>{console.error(error);new Notice('카드 크기를 맞추지 못했습니다.');});}return true;}});
   this.addCommand({id:'card-context-menu',name:'선택한 카드 우클릭 메뉴',hotkeys:[{modifiers:['Alt'],key:'m'}],checkCallback:checking=>{const c=this.current();if(!this.canUseCardCommand(c,true)||!c.selection.size)return false;if(!checking)this.openCardContext(c);return true;}});
   this.addSettingTab(new CreationSettings(this));this.attach(document);
   const frames=new WeakSet<HTMLIFrameElement>();
@@ -222,6 +222,8 @@ export default class CanvasMindmap extends Plugin {
  private initializeDimensions(c:Canvas){const d=c.config?.defaultTextNodeDimensions;if(d&&Number.isFinite(d.width)&&Number.isFinite(d.height)&&(this.settings.width===null||this.settings.height===null)){this.settings.width??=d.width;this.settings.height??=d.height;void this.persist();}}
  private canUseCardCommand(c:Canvas,allowEditing=false){const active=document.activeElement;return c&&!c.readonly&&(allowEditing||![...c.nodes.values()].some((n:any)=>n.isEditing))&&!active?.closest('.modal-container')&&(!active?.closest('input,textarea,[contenteditable="true"]')||(allowEditing&&!!active.closest('.canvas-node')))&&!document.querySelector('.menu');}
  /** Physical-key matching stands in for a command only while its default hotkey has not been reassigned. */
+ /** Alt+R: UCT's auto resize switch for the selected cards. */
+ uctAutoResize?:{isDefaultKey():boolean;toggle():void};
  private usesDefaultHotkey(command:string){return (this.app as any)?.hotkeyManager?.getHotkeys?.(this.manifest.id+':'+command)===undefined;}
  private stop(e:KeyboardEvent){e.preventDefault();e.stopImmediatePropagation();}
  private mediaKey(e:KeyboardEvent,c:Canvas){
@@ -293,7 +295,11 @@ export default class CanvasMindmap extends Plugin {
   const frame=target?.ownerDocument?.defaultView?.frameElement;
   const insideCard=[...c.nodes.values()].some((node:any)=>node.isEditing&&(node.nodeEl.contains(target)||(frame&&node.nodeEl.contains(frame))));
   if(input&&!insideCard)return;
-  if(e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&(e.code==='KeyR'||e.code==='KeyM')&&this.usesDefaultHotkey(e.code==='KeyR'?'toggle-auto-resize':'card-context-menu')&&this.canUseCardCommand(c,true)){
+  // Obsidian has already run the command when the letter itself matched; this is for Korean input.
+  if(e.code==='KeyR'&&e.altKey&&!e.ctrlKey&&!e.shiftKey&&!e.metaKey&&!e.defaultPrevented&&this.uctAutoResize?.isDefaultKey()&&this.canUseCardCommand(c,true)){
+   this.stop(e);if(e.repeat)return;if(this.altTap)this.altTap.clean=false;this.uctAutoResize.toggle();return;
+  }
+  if(e.altKey&&!e.ctrlKey&&!e.metaKey&&(e.code==='KeyR'&&e.shiftKey||e.code==='KeyM'&&!e.shiftKey)&&this.usesDefaultHotkey(e.code==='KeyR'?'toggle-auto-resize':'card-context-menu')&&this.canUseCardCommand(c,true)){
    this.stop(e);if(e.repeat)return;if(this.altTap)this.altTap.clean=false;this.reset();
    if(e.code==='KeyR')void this.sizes.fitSelection(c).catch(console.error);else if(c.selection.size)this.openCardContext(c);return;
   }
@@ -425,7 +431,7 @@ class CreationSettings extends PluginSettingTab {
    if(key==='resizeStep')this.containerEl.createEl('h3',{text:'카드 크기'});
    this.resetButton(new Setting(this.containerEl).setName(label).setDesc('캔버스 기준 픽셀(px)').addText(text=>text.setPlaceholder('Obsidian 기본값').setValue(String(this.plugin.settings[key]??'')).onChange(async value=>{const n=Number(value);if(!value.trim()||!Number.isFinite(n)||(['gap','swapTolerance'].includes(key)?n<0:n<=0))return;this.plugin.settings[key]=n;await this.plugin.persist();})),key);
   }
-  new Setting(this.containerEl).setName('선택한 카드 내용에 맞추기').setDesc('선택 중 또는 편집 중 Alt+R을 누르면 선택한 텍스트 카드 각각의 크기를 맞춥니다. 자동 실행하지 않으며 단축키 설정에서 키를 바꿀 수 있습니다.');
+  new Setting(this.containerEl).setName('선택한 카드 내용에 맞추기').setDesc('선택 중 또는 편집 중 Alt+Shift+R을 누르면 선택한 텍스트 카드 각각의 크기를 맞춥니다. 자동 실행하지 않으며 단축키 설정에서 키를 바꿀 수 있습니다.');
   this.resetButton(new Setting(this.containerEl).setName('X 키로 선택 카드 삭제').setDesc('켜면 캔버스에서 X를 눌러 선택한 카드를 확인 없이 지웁니다. Ctrl+Z로 되돌릴 수 있습니다. 끄면 X는 아무 일도 하지 않습니다.').addToggle(toggle=>toggle.setValue(this.plugin.settings.deleteKey).onChange(async value=>{this.plugin.settings.deleteKey=value;await this.plugin.persist();})),'deleteKey');
   this.containerEl.createEl('h3',{text:'카드 정렬'});
   this.cameraSlider('arrangeDepth','정렬 연결 단계','Ctrl+Shift+L: 선택한 모든 카드에서 연결을 따라 포함할 범위입니다. 1단계는 바로 연결된 카드, 2단계는 그다음 카드까지 포함합니다. 기본 1단계.',1,10,1,'단계');

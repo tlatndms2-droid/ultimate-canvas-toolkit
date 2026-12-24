@@ -14,7 +14,7 @@ const CARD_TOOLS_SECTION='uct-card-tools'; // groups these items in the right-cl
 const placeUctSections=(menu:Menu)=>(menu as any).addSections?.(['uct-outliner',CARD_TOOLS_SECTION]);
 const EDITING_CONFLICT='Exit card editing before modifying the Canvas';
 
-interface Host extends Plugin {textTool?:{fontButton(canvas:any):HTMLElement|null};canvasView():any;metadata(path:string,id:string,view:any):any;spaceKey(path:string,view:any):string;palette:any;canvasRuntime:{changed(view:any,kind:'metadata',ids:string[]):void}}
+interface Host extends Plugin {usesDefaultHotkey(command:string):boolean;modules:Record<string,any>;textTool?:{fontButton(canvas:any):HTMLElement|null};canvasView():any;metadata(path:string,id:string,view:any):any;spaceKey(path:string,view:any):string;palette:any;canvasRuntime:{changed(view:any,kind:'metadata',ids:string[]):void}}
 
 const isEditing=(node:any)=>Boolean(node?.isEditing);
 const selectionOf=(canvas:any):any[]=>canvas?.selection?[...canvas.selection].filter((n:any)=>canvas.nodes?.has(n.id)):[];
@@ -156,7 +156,9 @@ class SplitCardModal extends Modal {
 
 // ---- Advanced Canvas: Auto resize node ----
 const isAutoResizeNodeType=(data:any)=>data?.type==='text'&&!data.cdtText?.hug||(data?.type==='file'&&String(data.file).endsWith('.md'));
-const canAutoResize=(node:any)=>{const data=node?.getData?.();return isAutoResizeNodeType(data)&&Boolean(data.dynamicHeight);};
+/** Advanced Canvas has the same feature on the same field. While it is on there, UCT leaves the button and the resizing to it. */
+function advancedAutoResize(app:any):boolean{try{return !!app?.plugins?.plugins?.['advanced-canvas']?.settings?.getSetting?.('autoResizeNodeFeatureEnabled');}catch{return false;}}
+const canAutoResize=(node:any)=>{const data=node?.getData?.();return isAutoResizeNodeType(data)&&Boolean(data.dynamicHeight)&&!advancedAutoResize(node.app);};
 
 function measuredHeight(el:Element|null|undefined,read:(el:HTMLElement)=>number){
   if(!(el instanceof HTMLElement))return 0;
@@ -197,15 +199,30 @@ export function watchEditingState(host:Plugin,node:any){
 }
 
 function toggleAutoResize(host:Host,canvas:any,nodes:any[],enabled:boolean){
-  for(const node of nodes){watchEditingState(host,node);node.setData({...node.getData(),dynamicHeight:!enabled});}
+  for(const node of nodes){
+    watchEditingState(host,node);node.setData({...node.getData(),dynamicHeight:!enabled});
+    if(node.isEditing)resizeWhileTyping(node,node.child?.editMode?.cm?.dom);else resizeAfterEditing(node);
+  }
   canvas.requestSave();
   decorateToolbar(host,canvas);
+}
+
+const autoResizeNodes=(canvas:any)=>selectionOf(canvas).filter((n:any)=>isAutoResizeNodeType(n.getData()));
+
+/** The shortcut does what the toolbar button does, whichever plugin the button belongs to. */
+function switchAutoResize(host:Host,canvas:any){
+  const nodes=autoResizeNodes(canvas);if(!nodes.length)return;
+  const enabled=nodes.some((n:any)=>n.getData().dynamicHeight);
+  if(advancedAutoResize(host.app))canvas.menu?.menuEl?.querySelector(`#${AUTO_RESIZE_BUTTON_ID}`)?.click();
+  else toggleAutoResize(host,canvas,nodes,enabled);
+  const on=nodes.some((n:any)=>n.getData().dynamicHeight);
+  if(on!==enabled)new Notice(on?'auto resize 켬: 높이가 글에 맞춰집니다':'auto resize 끔');
 }
 
 // ---- Selection toolbar (the bar that appears above selected cards) ----
 function autoResizeButton(host:Host,canvas:any){
   if(canvas.readonly)return null;
-  const nodes=selectionOf(canvas).filter((n:any)=>isAutoResizeNodeType(n.getData()));if(!nodes.length)return null;
+  const nodes=autoResizeNodes(canvas);if(!nodes.length)return null;
   const enabled=nodes.some((n:any)=>n.getData().dynamicHeight);
   const button=activeDocument.createElement('button');button.id=AUTO_RESIZE_BUTTON_ID;button.classList.add('clickable-icon');
   setIcon(button,enabled?'scan-text':'lock');setTooltip(button,enabled?'Disable auto-resize':'Enable auto-resize',{placement:'top'});
@@ -225,11 +242,11 @@ function decorateToolbar(host:Host,canvas:any){
   const menuEl:HTMLElement|undefined=canvas?.menu?.menuEl;if(!(menuEl instanceof HTMLElement))return;
   // Redraw the buttons where they already were, as Advanced Canvas replaces its button in place.
   // Appending would push them behind buttons other modules added after them (Mini Palette).
-  const oldResize=menuEl.querySelector(`#${AUTO_RESIZE_BUTTON_ID}`),oldHeight=menuEl.querySelector(`.${AUTO_HEIGHT_BUTTON_CLASS}`);
+  const advanced=advancedAutoResize(host.app),oldResize=advanced?null:menuEl.querySelector(`#${AUTO_RESIZE_BUTTON_ID}`),oldHeight=menuEl.querySelector(`.${AUTO_HEIGHT_BUTTON_CLASS}`);
   const anchor=(oldHeight??oldResize)?.nextSibling??null;
   oldResize?.remove();oldHeight?.remove();
   if(!selectionOf(canvas).length)return;
-  const resize=autoResizeButton(host,canvas);if(resize)menuEl.insertBefore(resize,anchor);
+  const resize=advanced?null:autoResizeButton(host,canvas);if(resize)menuEl.insertBefore(resize,anchor);
   const height=autoHeightButton(canvas);if(height)menuEl.insertBefore(height,anchor);
   menuEl.querySelector('.uct-text-font')?.remove();
   const font=host.textTool?.fontButton(canvas);if(font)menuEl.insertBefore(font,anchor);
@@ -259,6 +276,9 @@ export function registerCardTools(host:Host){
   host.addCommand({id:'quick-merge-selected-cards',name:'Quick merge current selection',checkCallback:checking=>{const c=activeCanvas(host);if(!c||!selectionOf(c).length||hasPortalCard(c))return false;if(!checking)quickMerge(host,c);return true;}});
   host.addCommand({id:'create-group-around-selection',name:'Group selected nodes',checkCallback:checking=>{const c=host.canvasView()?.canvas;if(!c||!c.selection?.size)return false;if(!checking)createGroupAroundSelection(c);return true;}});
   host.addCommand({id:'encapsulate-selection',name:'Encapsulate selection',checkCallback:checking=>{const c=activeCanvas(host);if(!c||!c.selection?.size||hasPortalCard(c))return false;if(!checking)runEncapsulate(host,c);return true;}});
+
+  host.addCommand({id:'card-auto-resize',name:'선택한 카드 auto resize 켜기/끄기',hotkeys:[{modifiers:['Alt'],key:'r'}],checkCallback:checking=>{const c=activeCanvas(host);if(!c||!autoResizeNodes(c).length)return false;if(!checking)switchAutoResize(host,c);return true;}});
+  host.modules.mindmap.uctAutoResize={isDefaultKey:()=>host.usesDefaultHotkey('card-auto-resize'),toggle:()=>{const c=activeCanvas(host);if(c)switchAutoResize(host,c);}};
 
   host.registerEvent(workspace.on('canvas:selection-menu' as any,(menu:Menu,canvas:any)=>{
     if(!canvas?.selection?.size||hasPortalCard(canvas))return;

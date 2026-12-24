@@ -10,10 +10,9 @@ import {watchEditingState} from './card-tools';
 interface Host extends Plugin{canvasView():any;metadata(path:string,id:string,view:any):any;spaceKey(path:string,view:any):string;palette:any;options:CanvasOptionStore;cardFont:CardFont;canvasRuntime:any;modules:Record<string,any>}
 
 const SLIDER_MAX=400;
-/** Advanced Canvas has the same auto resize with its own default; while it is on, it decides. */
-export const advancedCanvasOn=(app:any)=>!!app.plugins?.enabledPlugins?.has('advanced-canvas');
 
-const startFields=(host:Host)=>host.options.values.newCardAutoResize&&!advancedCanvasOn(host.app)?{dynamicHeight:true}:null;
+// The same field Advanced Canvas uses, so either plugin's default can switch it on.
+const startFields=(host:Host)=>host.options.values.newCardAutoResize?{dynamicHeight:true}:null;
 const startScale=(host:Host)=>host.cardFont.available()?newCardScale(host.options.values):BASE;
 
 /** Every card the user makes on the Canvas goes through createTextNode; UCT's own copies pass focus:false and keep their size. */
