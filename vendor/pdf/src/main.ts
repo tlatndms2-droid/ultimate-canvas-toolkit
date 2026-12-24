@@ -143,16 +143,16 @@ export default class CanvasPdfViewcard extends Plugin {
     }
     this.mounted.delete(node);
   }
-  private openPopup(file:TFile,page:number) {
+  private openPopup(file:TFile,page:number,itemName?:(host:HTMLElement)=>()=>void) {
     if(this.stopped||this.popups.size)return;
     const modal=new Modal(this.app);
     modal.scope.register([],"Enter",event=>{
       if((event.target as HTMLElement).closest("input,textarea,[contenteditable=true]"))return;
       event.preventDefault();event.stopPropagation();if(!event.repeat)modal.close();return false;
     });
-    let viewer:PdfViewer|undefined;
+    let viewer:PdfViewer|undefined,keepName:(()=>void)|undefined;
     modal.onOpen=()=>{
-      modal.modalEl.classList.add("cpv-modal");modal.setTitle(file.name);
+      modal.modalEl.classList.add("cpv-modal");modal.setTitle(file.name);keepName=itemName?.(modal.titleEl);
       viewer=new PdfViewer(modal.contentEl,{
         file,pool:this.pool,popup:true,state:{...this.settings.popup,page},active:()=>true,
         keymap:this.app.keymap,parentScope:modal.scope,
@@ -160,7 +160,7 @@ export default class CanvasPdfViewcard extends Plugin {
       });
       modal.contentEl.createDiv({cls:"cpv-popup-footer",text:"Enter 또는 Esc로 복귀 · 크게 보기에서 읽은 페이지는 카드에 반영되지 않습니다."});
     };
-    modal.onClose=()=>{viewer?.destroy();window.clearTimeout(this.saveTimer);this.flush();this.popups.delete(modal);};
+    modal.onClose=()=>{keepName?.();viewer?.destroy();window.clearTimeout(this.saveTimer);this.flush();this.popups.delete(modal);};
     this.popups.add(modal);modal.open();
   }
   private persist() {
